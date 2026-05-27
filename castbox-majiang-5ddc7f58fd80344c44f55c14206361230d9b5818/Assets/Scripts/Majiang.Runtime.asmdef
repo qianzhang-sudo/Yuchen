@@ -1,0 +1,19 @@
+{
+  "name": "Majiang.Gameplay",
+  "rootNamespace": "",
+  "references": [
+    "Majiang.Contracts",
+    "Majiang.FrameworkCore",
+    "Majiang.Services",
+    "DOTween.Modules"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

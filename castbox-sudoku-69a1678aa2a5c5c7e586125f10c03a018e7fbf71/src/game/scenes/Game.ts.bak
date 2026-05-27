@@ -1,0 +1,2041 @@
+import { Scene } from 'phaser';
+import {
+  GameLevel,
+  ScreenOrientation,
+  CellPosition,
+  GameEventType
+} from '../types/GameTypes';
+import { LayoutManager, LayoutElement } from '../managers/LayoutManager';
+import { AssetManager } from '../managers/AssetManager';
+import { SudokuGame } from '../logic/SudokuGame';
+import { SudokuValidator } from '../logic/SudokuValidator';
+import { gameStateManager } from '../logic/GameState';
+import { SudokuBoard, BoardConfig } from '../components/SudokuBoard';
+import { NumberSprite, NumberSpriteConfig } from '../components/NumberSprite';
+import { DragHandler, DragConfig } from '../components/DragHandler';
+import { NumberState } from '../managers/AssetManager';
+import { 
+  UIManager, 
+  TitleType, 
+  TitleElement,
+  StarBoardElement,
+  FingerGuideElement,
+  InteractiveButtonElement,
+  ProductInfoElement,
+  UIElementType 
+} from '../components/UIComponents';
+import { HighlightSystem, DEFAULT_HIGHLIGHT_CONFIG } from '../components/HighlightSystem';
+import { EventBus, EVENT_NAMES } from '../EventBus';
+
+// 导入新的交互系统
+import { InteractionController } from '../controllers/InteractionController';
+import { GameFlowController, GameFlowState } from '../controllers/GameFlowController';
+import { FeedbackController, FeedbackType } from '../controllers/FeedbackController';
+import { InputSystem } from '../systems/InputSystem';
+import { EventSystem, EventPriority } from '../systems/EventSystem';
+
+// 导入引导和音效系统
+import { GuideSystem } from '../guides/GuideSystem';
+import { TutorialFlow } from '../guides/TutorialFlow';
+import { GuideAnimations } from '../guides/GuideAnimations';
+import { AudioSystem, SoundTrigger } from '../audio/AudioSystem';
+import { AnimationManager } from '../animations/AnimationManager';
+import { TwoStepGuideController } from '../guides/TwoStepGuideController';
+import download from './constants/download';
+
+// 导入新的配置系统
+import {
+  getElementConfig,
+  getNumberSelectorConfig,
+  getCurrentLayoutConfig
+} from '../config/ui-layout-config';
+import {
+  getBoardCellPosition,
+  applyLayoutConfig,
+  validateLayoutConfig,
+  applyLayoutConfigAnimated
+} from '../config/layout-utils';
+import { LayoutConfigIntegration } from '../config/layout-config-integration';
+import { OrientationManager } from '../managers/OrientationManager';
+import { getGuideGestureInterval } from '../../utils/outputConfigLoader';
+
+/**
+ * 主游戏场景 - 第三阶段集成版本
+ * 
+ * 完整集成所有交互系统和状态管理
+ * 提供无缝的用户体验和完整的游戏流程
+ */
+export class Game extends Scene {
+  // === 核心管理器 ===
+  private layoutManager: LayoutManager;
+  private orientationManager: OrientationManager;
+  private assetManager: AssetManager;
+  private uiManager: UIManager;
+  private sudokuGame: SudokuGame;
+  
+  // === 新的交互系统 ===
+  private interactionController: InteractionController;
+  private gameFlowController: GameFlowController;
+  private feedbackController: FeedbackController;
+  private inputSystem: InputSystem;
+  private eventSystem: EventSystem;
+  
+  // === 引导和音效系统 ===
+  private guideSystem: GuideSystem;
+  private tutorialFlow: TutorialFlow;
+  private guideAnimations: GuideAnimations;
+  private audioSystem: AudioSystem;
+  private animationManager: AnimationManager;
+  private twoStepGuideController?: TwoStepGuideController;
+  
+  // === 游戏组件 ===
+  private currentBoard?: SudokuBoard;
+  private board3x3?: SudokuBoard;  // 第一关棋盘引用
+  private board9x9?: SudokuBoard;  // 第二关棋盘引用
+  private highlightSystem?: HighlightSystem;
+  private numberSelector: NumberSprite[] = [];
+  private numberSpritesMap: Map<number, NumberSprite> = new Map(); // 数字精灵映射
+  private guideNumberPulseHandler?: (payload: any) => void;
+  private guideNumberButtonStates: Map<number, {
+    baseScaleX: number;
+    baseScaleY: number;
+    baseAlpha: number;
+    activeTween?: Phaser.Tweens.Tween;
+  }> = new Map();
+  private dragHandler?: DragHandler;
+  
+  // === UI元素 ===
+  private currentTitle?: TitleElement;
+  private starBoard?: StarBoardElement;
+  private fingerGuide?: FingerGuideElement;
+  private jumpButton?: InteractiveButtonElement;
+  private productInfo?: ProductInfoElement;
+  
+  // === 状态管理 ===
+  private currentOrientation: ScreenOrientation = ScreenOrientation.PORTRAIT;
+  private currentLevel: GameLevel = GameLevel.LEVEL_1;
+  private selectedNumber: number = 0;
+  private gameInitialized: boolean = false;
+  private isSystemsReady: boolean = false;
+  private isResizing: boolean = false; // 防止递归resize调用
+  private isSwitchingLevel: boolean = false; // 关卡切换状态标记
+  private pendingLevelSwitchTarget: GameLevel | null = null;
+  
+  // === 事件监听器引用（用于清理） ===
+  private scoreUpdatedHandler?: (data: any) => void;
+  private levelChangeHandler?: (data: any) => void;
+
+  constructor() {
+    super('Game');
+  }
+
+  /**
+   * 场景创建入口
+   */
+  async create() {
+    try {
+      // 读取URL参数以支持直接启动指定关卡（用于调试）
+      const urlParams = new URLSearchParams(window.location.search);
+      const levelParam = urlParams.get('level');
+      if (levelParam === '2') {
+        this.currentLevel = GameLevel.LEVEL_2;
+      }
+      
+      await this.initializeCoreManagers();
+      await this.initializeInteractionSystems();
+      await this.initializeGameLogic();
+      await this.createGameInterface();
+      await this.establishSystemConnections();
+      
+      this.gameInitialized = true;
+      this.updateLayout();
+      await this.startGameFlow();
+    } catch (error) {
+      console.error('[ERROR][Game] 游戏场景初始化失败:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * 初始化核心管理器
+   */
+  private async initializeCoreManagers(): Promise<void> {
+    // 基础管理器
+    this.layoutManager = LayoutManager.getInstance();
+    this.orientationManager = OrientationManager.getInstance();
+    this.assetManager = AssetManager.getInstance();
+    this.uiManager = new UIManager(this);
+    this.sudokuGame = new SudokuGame();
+    
+    // 监听全局场景切换事件（在关卡淡出完成后触发）
+    EventBus.on(EVENT_NAMES.SCENE_CHANGE, this.onSceneChange, this);
+    this.events.once('shutdown', () => {
+      EventBus.off(EVENT_NAMES.SCENE_CHANGE, this.onSceneChange, this);
+    });
+    
+    // 初始化资源管理器
+    this.assetManager.initialize(this);
+    
+    // 检测并设置屏幕方向
+    this.detectAndSetOrientation();
+    
+    // 🔧 修复：设置OrientationManager的Scene引用
+    this.orientationManager.setScene(this);
+    
+    // 配置横竖屏管理器
+    this.orientationManager.updateConfig({
+      enableAnimation: true,
+      duration: 300,
+      easing: 'Power2.easeInOut',
+      debounceDelay: 100
+    });
+    
+  }
+
+  /**
+   * 初始化交互系统
+  */
+  private async initializeInteractionSystems(): Promise<void> {
+    // 确保动画管理器在交互系统初始化前可用（供流程控制器使用）
+    if (!this.animationManager) {
+      this.animationManager = new AnimationManager(this);
+    }
+    
+    // 事件系统 - 最先初始化
+    this.eventSystem = new EventSystem(this, {
+      enableQueue: true,
+      enablePriority: true,
+      enableMetrics: true,
+      debugMode: false
+    });
+    
+    // 输入系统
+    this.inputSystem = new InputSystem(this, {
+      enablePointer: true,
+      enableKeyboard: true,
+      enableGesture: false,
+      debugMode: false
+    });
+    
+    // 交互控制器
+    this.interactionController = new InteractionController(this, this.sudokuGame, {
+      touchHotspot: {
+        minSize: 44,
+        expansion: 8,
+        debounceTime: 150
+      },
+      enableMultiTouch: false,
+      enableHoverEffects: true,
+      debugMode: false
+    });
+    
+    // 游戏流程控制器
+    this.gameFlowController = new GameFlowController(this, this.sudokuGame, this.animationManager, {
+      enableTutorial: true,
+      autoStart: false,
+      maxClickCount: 35,
+      debugMode: false
+    });
+    
+    // 设置获取游戏元素的回调函数（用于关卡切换时的淡出动画）
+    this.gameFlowController.setGameElementsProvider(() => this.getGameElementsForFade());
+    
+    // 反馈控制器
+    this.feedbackController = new FeedbackController(this, this.sudokuGame, {
+      visual: {
+        enableHighlights: true,
+        enableAnimations: true,
+        enableParticles: false,
+        animationDuration: 300,
+        highlightDuration: 1000,
+        particleCount: 5
+      },
+      audio: {
+        enableSounds: true,
+        masterVolume: 1.0,
+        soundVolumes: {
+          [FeedbackType.SUCCESS]: 0.8,
+          [FeedbackType.ERROR]: 0.7,
+          [FeedbackType.CLICK]: 0.5,
+          [FeedbackType.SELECT]: 0.6,
+          [FeedbackType.LEVEL_COMPLETE]: 1.0,
+          [FeedbackType.GAME_COMPLETE]: 1.0,
+          [FeedbackType.HINT]: 0.4,
+          [FeedbackType.WARNING]: 0.6
+        }
+      },
+      haptic: {
+        enableVibration: true,
+        successPattern: [100],
+        errorPattern: [50, 50, 100],
+        clickPattern: [20]
+      },
+      debugMode: false
+    });
+    
+    // 初始化引导和音效系统
+    await this.initializeGuideAndAudioSystems();
+    
+    this.isSystemsReady = true;
+  }
+
+  /**
+   * 初始化引导和音效系统
+   */
+  private async initializeGuideAndAudioSystems(): Promise<void> {
+    // 动画管理器
+    if (!this.animationManager) {
+      this.animationManager = new AnimationManager(this);
+    }
+    
+    // 引导动画系统
+    this.guideAnimations = new GuideAnimations(this);
+    
+    // GuideSystem 用于视觉渲染（气泡和手指），被 TwoStepGuideController 使用
+    this.guideSystem = new GuideSystem(this, this.sudokuGame);
+    
+    // 音效系统
+    this.audioSystem = new AudioSystem();
+    
+    // 旧的教程流程控制器已完全禁用，避免与新的 TwoStepGuideController 冲突
+  }
+
+  /**
+   * 初始化游戏逻辑
+   */
+  private async initializeGameLogic(): Promise<void> {
+    await this.sudokuGame.initialize({
+      autoStart: false,
+      initialLevel: this.currentLevel,
+      enableTutorial: true
+    });
+  }
+
+  /**
+   * 创建游戏界面
+   */
+  private async createGameInterface(): Promise<void> {
+    // 创建标题
+    this.createTitle();
+    
+    // 创建星星显示板
+    this.createStarBoard();
+    
+    // 创建棋盘
+    this.createGameBoard();
+    
+    // 创建数字选择器
+    this.createNumberSelector();
+    
+    // 创建拖拽处理器
+    this.createDragHandler();
+    
+    // 创建UI按钮
+    this.createUIButtons();
+    
+    // 注释掉旧的手指引导系统，现在使用 TwoStepGuideController
+    // this.createFingerGuide();
+    
+    // 初始化高亮系统
+    this.initializeHighlightSystem();
+  }
+
+  /**
+   * 建立系统连接
+   */
+  private async establishSystemConnections(): Promise<void> {
+    // 设置点击交互（新增）
+    this.setupClickInteraction();
+    
+    // 连接输入系统和交互控制器
+    this.connectInputToInteraction();
+    
+    // 连接交互控制器和游戏流程
+    this.connectInteractionToFlow();
+    
+    // 连接游戏流程和反馈系统
+    this.connectFlowToFeedback();
+    
+    // 连接反馈系统和UI组件
+    this.connectFeedbackToUI();
+    
+    // 连接引导和音效系统
+    this.connectGuideAndAudioSystems();
+    
+    // 设置全局事件监听
+    this.setupGlobalEventListeners();
+  }
+  
+  /**
+   * 设置点击交互系统
+   */
+  private setupClickInteraction(): void {
+    if (!this.currentBoard) {
+      console.error('[ERROR][Game] 无法设置点击交互：棋盘未初始化');
+      return;
+    }
+    
+    // 设置棋盘引用到反馈控制器
+    if (this.feedbackController && this.currentBoard) {
+      this.feedbackController.setBoard(this.currentBoard);
+    }
+    
+    // 设置反馈控制器到交互控制器
+    if (this.feedbackController) {
+      this.interactionController.setFeedbackController(this.feedbackController);
+    }
+    
+    // 设置点击交互（不再需要 NumberPanel 参数）
+    this.interactionController.setupClickInteraction(this.currentBoard, undefined);
+    
+    // 设置高亮系统（如果有）
+    const clickManager = (this.interactionController as any).clickInteractionManager;
+    if (clickManager && this.highlightSystem) {
+      clickManager.setHighlightSystem(this.highlightSystem);
+    }
+    
+    // 初始化两步式引导控制器
+    this.initializeTwoStepGuide();
+    
+    // 将两步式引导控制器传递给点击交互管理器
+    if (clickManager && this.twoStepGuideController) {
+      clickManager.setTwoStepGuideController(this.twoStepGuideController);
+    }
+  }
+  
+  /**
+   * 初始化两步式引导控制器
+   */
+  private initializeTwoStepGuide(): void {
+    if (!this.currentBoard) {
+      // 棋盘未初始化，跳过两步式引导初始化
+      return;
+    }
+
+    // 销毁旧的引导控制器，防止事件监听残留或状态错位
+    if (this.twoStepGuideController) {
+      this.twoStepGuideController.destroy();
+      this.twoStepGuideController = undefined;
+    }
+    
+    try {
+      // 创建两步式引导控制器
+      const controller = new TwoStepGuideController(
+        this,
+        this.currentBoard,
+        gameStateManager,
+        {
+          showOnGameStart: true,
+          inactivityTimeout: getGuideGestureInterval(),
+          bubbleImage: 'select',
+          fingerImage: 'finger',
+          autoHideOnAction: true,
+          autoReshowOnInactivity: true,
+          debugMode: true // 启用调试模式以便验证位置
+        }
+      );
+      
+      this.twoStepGuideController = controller;
+      
+      // 设置视觉渲染器（使用 GuideSystem）
+      controller.setVisualRenderer(this.guideSystem);
+      
+      // 设置当前关卡
+      controller.updateLevel(this.currentLevel);
+      
+      // 将引导控制器引用传递给横竖屏管理器
+      this.orientationManager.setGuideController(controller);
+      
+      // 监听引导完成事件
+      controller.addEventListener('guide-completed', () => {
+        // 引导完成处理
+      });
+
+      // 确保点击管理器引用最新的引导控制器（尤其是关卡切换后）
+      const clickManager = (this.interactionController as any)?.clickInteractionManager;
+      if (clickManager?.setTwoStepGuideController) {
+        clickManager.setTwoStepGuideController(controller);
+      }
+    } catch (error) {
+      console.error('[ERROR][Game] 两步式引导控制器初始化失败:', error);
+    }
+  }
+
+  /**
+   * 连接引导和音效系统
+   */
+  private connectGuideAndAudioSystems(): void {
+    // 连接音效系统到游戏事件
+    this.setupAudioEventListeners();
+    
+    // 连接引导系统到游戏流程
+    this.setupGuideEventListeners();
+  }
+
+  /**
+   * 设置音效事件监听
+   */
+  private setupAudioEventListeners(): void {
+    // 音效事件已经在AudioSystem内部处理，不需要在这里重复监听
+  }
+
+  /**
+   * 设置引导事件监听
+   */
+  private setupGuideEventListeners(): void {
+    // 监听教程事件
+    EventBus.on('tutorial-complete', () => {
+      // 教程完成处理
+    });
+    
+    EventBus.on('tutorial-skip', () => {
+      // 教程跳过处理
+    });
+    
+    // 监听引导事件
+    EventBus.on('guide-event', (data: any) => {
+      // 引导事件处理
+    });
+
+    this.guideNumberPulseHandler = (payload: any) => this.handleGuideNumberPulse(payload);
+    EventBus.on('guide-number-pulse', this.guideNumberPulseHandler);
+
+    this.events.once('shutdown', () => {
+      if (this.guideNumberPulseHandler) {
+        EventBus.off('guide-number-pulse', this.guideNumberPulseHandler);
+        this.guideNumberPulseHandler = undefined;
+      }
+      this.guideNumberButtonStates.forEach(state => {
+        if (state.activeTween) {
+          state.activeTween.stop();
+          state.activeTween.remove?.();
+        }
+      });
+      this.guideNumberButtonStates.clear();
+    });
+  }
+
+  private handleGuideNumberPulse(payload: any): void {
+    if (!payload || typeof payload.number !== 'number') {
+      return;
+    }
+
+    const number = Math.floor(payload.number);
+    if (number < 1) {
+      return;
+    }
+
+    const index = number - 1;
+    const sprite = this.numberSelector[index];
+    if (!sprite) {
+      return;
+    }
+
+    const action: 'press' | 'release' = payload.action === 'press' ? 'press' : 'release';
+    const pressDuration = typeof payload.pressDuration === 'number' ? payload.pressDuration : 160;
+    const releaseDuration = typeof payload.releaseDuration === 'number' ? payload.releaseDuration : 220;
+
+    let state = this.guideNumberButtonStates.get(number);
+    if (!state) {
+      if (action === 'release') {
+        return;
+      }
+      state = {
+        baseScaleX: sprite.scaleX || 1,
+        baseScaleY: sprite.scaleY || 1,
+        baseAlpha: sprite.alpha ?? 1
+      };
+      this.guideNumberButtonStates.set(number, state);
+    } else if (action === 'press') {
+      state.baseScaleX = sprite.scaleX || state.baseScaleX;
+      state.baseScaleY = sprite.scaleY || state.baseScaleY;
+      state.baseAlpha = sprite.alpha ?? state.baseAlpha;
+    }
+
+    if (state.activeTween) {
+      state.activeTween.stop();
+      state.activeTween.remove?.();
+      state.activeTween = undefined;
+    }
+
+    const duration = action === 'press' ? pressDuration : releaseDuration;
+    const targetScaleX = action === 'press' ? state.baseScaleX * 1.2 : state.baseScaleX;
+    const targetScaleY = action === 'press' ? state.baseScaleY * 1.2 : state.baseScaleY;
+    const targetAlpha = action === 'press'
+      ? Math.max(0, state.baseAlpha * 0.8)
+      : state.baseAlpha;
+
+    state.activeTween = this.tweens.add({
+      targets: sprite,
+      scaleX: targetScaleX,
+      scaleY: targetScaleY,
+      alpha: targetAlpha,
+      duration,
+      ease: action === 'press' ? 'Cubic.easeOut' : 'Cubic.easeInOut',
+      onComplete: () => {
+        if (state) {
+          state.activeTween = undefined;
+          if (action === 'release') {
+            sprite.setScale(state.baseScaleX, state.baseScaleY);
+            sprite.setAlpha(state.baseAlpha);
+          }
+        }
+      }
+    });
+  }
+
+  /**
+   * 连接输入系统和交互控制器
+   */
+  private connectInputToInteraction(): void {
+    // 输入系统将原始输入转换为交互事件
+    // 这个连接已经在各自的初始化中建立
+  }
+
+  /**
+   * 连接交互控制器和游戏流程
+   */
+  private connectInteractionToFlow(): void {
+    // 交互控制器的事件传递给游戏流程控制器
+    // 游戏流程控制器会处理这些事件并更新流程状态
+  }
+
+  /**
+   * 连接游戏流程和反馈系统
+   */
+  private connectFlowToFeedback(): void {
+    // 游戏流程状态变化触发反馈
+    this.gameFlowController.addEventListener('stateChange', (data: any) => {
+      this.handleFlowStateChange(data);
+    });
+  }
+
+  /**
+   * 连接反馈系统和UI组件
+   */
+  private connectFeedbackToUI(): void {
+    // 反馈控制器设置高亮系统引用
+    if (this.highlightSystem) {
+      this.feedbackController.setHighlightSystem(this.highlightSystem);
+    }
+    
+    // 反馈事件处理
+    this.feedbackController.addEventListener('feedback', (data: any) => {
+      this.handleFeedbackEvent(data);
+    });
+  }
+
+  /**
+   * 设置全局事件监听
+   */
+  private setupGlobalEventListeners(): void {
+    
+    
+    // 监听屏幕尺寸变化
+    this.scale.on('resize', this.onResize, this);
+    
+    // 监听游戏状态变化
+    gameStateManager.addEventListener('stateChange', (event: any) => {
+      this.onGameStateChange(event);
+    });
+    
+    // 监听分数更新事件
+    this.listenToScoreUpdates();
+    
+    // 监听关卡切换事件
+    this.listenToLevelChange();
+    
+    // 监听React的方向变化通知
+    EventBus.on('react-orientation-change', (data: any) => {
+      
+      const newOrientation = data.orientation === 'LANDSCAPE' ?
+          ScreenOrientation.LANDSCAPE : ScreenOrientation.PORTRAIT;
+      
+      if (this.currentOrientation !== newOrientation) {
+        
+        this.currentOrientation = newOrientation;
+        this.layoutManager.setOrientation(newOrientation);
+        this.updateLayout();
+      }
+    });
+  }
+
+  /**
+   * 启动游戏流程
+   */
+  private async startGameFlow(): Promise<void> {
+    try {
+      this.loadCurrentLevel();
+      await this.gameFlowController.startGame();
+      
+      // 延迟启动引导系统，等待布局自然完成
+      this.time.delayedCall(500, () => {
+        this.startGuideAndTutorial();
+      });
+    } catch (error) {
+      console.error('[Game] 游戏流程启动失败:', error);
+    }
+  }
+
+  /**
+   * 启动引导和教程系统
+   */
+  private startGuideAndTutorial(): void {
+    
+    
+    
+    
+    // 只使用新的两步式引导系统
+    if (this.twoStepGuideController) {
+      
+      this.twoStepGuideController.startGuide();
+      
+    } else {
+      // TwoStepGuideController 未初始化
+    }
+    
+    // 旧的引导系统已完全禁用
+    // if (!tutorialStatus.isCompleted) {
+    //   this.tutorialFlow.startTutorial();
+    // } else {
+    //   this.guideSystem.startAutoHint();
+    // }
+  }
+
+  // === UI创建方法 ===
+
+  /**
+   * 创建标题
+   */
+  private createTitle(): void {
+    this.currentTitle = this.uiManager.createTitle(TitleType.LEVEL1, {
+      type: UIElementType.TITLE,
+      visible: true,
+      interactive: false,
+      depth: 600,
+      animationConfig: {
+        entrance: true,
+        duration: 500,
+        delay: 0
+      }
+    });
+  }
+
+  /**
+   * 创建星星显示板
+   */
+  private createStarBoard(): void {
+    // 从配置文件获取StarBoard配置
+    const isLandscape = this.layoutManager.getOrientation() === ScreenOrientation.LANDSCAPE;
+    const starBoardConfig = getElementConfig('starBoard', isLandscape) as any;
+    
+    this.starBoard = this.uiManager.createStarBoard({
+      type: UIElementType.STAR_BOARD,
+      visible: true,
+      interactive: false,
+      depth: 650,
+      // 使用配置文件中的参数
+      initialStars: starBoardConfig?.initialStars || 1,
+      maxStars: starBoardConfig?.maxStars || 1,
+      showScore: starBoardConfig?.showScore !== false,
+      initialScore: starBoardConfig?.initialScore || 0,
+      starScale: starBoardConfig?.starScale || 0.8,
+      spacing: starBoardConfig?.spacing || 35,
+      scoreTextStyle: starBoardConfig?.scoreTextStyle || {
+        fontSize: '28px',
+        color: '#000000',
+        fontFamily: 'Arial Black',
+        fontStyle: 'bold'
+      },
+      textOffset: starBoardConfig?.textOffset || {
+        x: 35,
+        y: -2
+      },
+      animationConfig: starBoardConfig?.animationConfig || {
+        entrance: true,
+        duration: 500,
+        delay: 200
+      }
+    });
+    
+    // 设置棋盘引用，使StarBoard相对于棋盘定位
+    if (this.currentBoard) {
+      this.starBoard.setBoardReference(this.currentBoard);
+    }
+    
+    // 在创建完成后直接监听分数更新
+    this.listenToScoreUpdates();
+  }
+
+
+  /**
+   * 创建游戏棋盘
+   */
+  private createGameBoard(): void {
+    const boardType = this.currentLevel === GameLevel.LEVEL_1 ? '3x3' : '9x9';
+    const boardConfig: BoardConfig = {
+      boardType,
+      interactive: true,
+      showHighlights: true,
+      depth: 100
+    };
+    
+    
+    
+    try {
+      
+      this.currentBoard = new SudokuBoard(this, boardConfig);
+      
+      // 保存棋盘引用以便关卡切换时使用
+      if (this.currentLevel === GameLevel.LEVEL_1) {
+        this.board3x3 = this.currentBoard;
+        
+      } else {
+        this.board9x9 = this.currentBoard;
+        
+      }
+      
+      // 棋盘事件现在通过交互控制器处理
+      // 这里不再直接监听棋盘事件
+      
+      
+    } catch (error) {
+      console.error(`[ERROR][Game] SudokuBoard创建失败:`, error);
+      throw error;
+    }
+  }
+
+  /**
+   * 创建数字选择器
+   */
+  private createNumberSelector(): void {
+    const selectorSpecs = this.layoutManager.getNumberSelectorSpecs();
+    const selectorBounds = this.layoutManager.getElementBounds(LayoutElement.NUMBER_SELECTOR);
+    
+    // 先创建独立的 NumberSprite（保持原有逻辑，确保数字可见）
+    this.numberSelector = [];
+    
+    for (let i = 1; i <= 9; i++) {
+      const position = this.layoutManager.getNumberButtonPosition(i - 1);
+      
+      
+      const numberConfig: NumberSpriteConfig = {
+        number: i,
+        initialState: NumberState.SELECTED,
+        interactive: true,
+        depth: 550,
+        animationConfig: {
+          enableEntrance: true,
+          enableStateChange: true,
+          duration: 300
+        }
+      };
+
+      const numberSprite = new NumberSprite(this, position.x, position.y, numberConfig);
+      this.add.existing(numberSprite);
+      
+      // 维护数字到精灵的映射
+      this.numberSpritesMap.set(i, numberSprite);
+      
+      // 添加点击事件处理（用于点击交互系统）
+      numberSprite.addEventListener('click', (event: any) => {
+        if (event.data?.action === 'up' && this.interactionController) {
+          // 获取点击交互管理器并处理数字点击
+          const clickManager = (this.interactionController as any).clickInteractionManager;
+          if (clickManager) {
+            clickManager.handleNumberClick(i);
+          }
+        }
+      });
+      
+      this.numberSelector.push(numberSprite);
+    }
+  }
+
+  /**
+   * 创建拖拽处理器
+   */
+  private createDragHandler(): void {
+    if (!this.currentBoard) {
+      console.error(`[ERROR][Game] 无法创建拖拽处理器：数独棋盘未初始化`);
+      return;
+    }
+    
+    try {
+      // 拖拽配置
+      const dragConfig: DragConfig = {
+        enabled: true,
+        snapThreshold: 30,
+        dragAlpha: 0.8,
+        animationDuration: 300,
+        dragScale: 1.1,
+        ghostActivationDistance: 30
+      };
+      
+      
+      
+      // 创建拖拽处理器（传入 feedbackController 以支持径向闪烁效果）
+      this.dragHandler = new DragHandler(this, this.currentBoard, dragConfig, this.feedbackController);
+      
+      // 为现有数字选择器启用拖拽功能
+      
+      this.numberSelector.forEach((numberSprite, index) => {
+        const number = index + 1;
+        this.dragHandler!.enableDrag(numberSprite, number);
+        
+      });
+      
+      // 监听拖拽事件
+      this.dragHandler.addEventListener('dragStart', (event: any) => {
+        
+      });
+      
+      this.dragHandler.addEventListener('dropSuccess', (event: any) => {
+        
+        // 这里可以添加成功放置后的处理逻辑
+        this.handleSuccessfulNumberPlacement(event.data);
+      });
+      
+      this.dragHandler.addEventListener('dropFailed', (event: any) => {
+        
+        // 这里可以添加失败处理逻辑
+        this.handleFailedNumberPlacement(event.data);
+      });
+      
+      
+      
+    } catch (error) {
+      console.error(`[ERROR][Game] 拖拽处理器创建失败:`, error);
+      throw error;
+    }
+  }
+
+  /**
+   * 处理成功的数字放置
+   */
+  private handleSuccessfulNumberPlacement(data: any): void {
+    // 更新游戏状态
+    if (this.sudokuGame && data.targetCell) {
+      try {
+        this.sudokuGame.fillNumber(data.targetCell.row, data.targetCell.col, data.number);
+        
+        // 检查游戏是否完成
+        const isComplete = this.checkGameComplete();
+        if (isComplete) {
+          this.handleGameComplete();
+        }
+        
+        // 更新分数
+        gameStateManager.updateScore(10, '正确填入数字');
+        
+      } catch (error) {
+        console.error(`[ERROR][Game] 更新游戏状态失败:`, error);
+      }
+    }
+  }
+
+  /**
+   * 处理失败的数字放置
+   */
+  private handleFailedNumberPlacement(data: any): void {
+    // 扣除分数
+    gameStateManager.updateScore(-5, '错误填入数字');
+    
+    // 这里可以添加其他失败处理逻辑，比如显示提示信息
+  }
+
+  /**
+   * 处理游戏完成
+   */
+  private handleGameComplete(): void {
+    // 禁用拖拽
+    if (this.dragHandler) {
+      this.dragHandler.disable();
+    }
+    
+    // 播放胜利音效
+    try {
+      EventBus.emit('audioAction', {
+        type: 'playSound',
+        data: { trigger: 'victory' }
+      });
+    } catch (error) {
+      // 播放胜利音效失败
+    }
+    
+    // 触发游戏流程控制器处理
+    if (this.gameFlowController) {
+      try {
+        // 调用现有的方法或者直接处理关卡完成逻辑
+        EventBus.emit('gameFlow', {
+          type: 'levelComplete',
+          data: { level: this.currentLevel }
+        });
+      } catch (error) {
+        // 处理关卡完成失败
+      }
+    }
+  }
+
+  /**
+   * 检查游戏是否完成
+   */
+  private checkGameComplete(): boolean {
+    if (!this.sudokuGame) {
+      return false;
+    }
+    
+    try {
+      // 获取当前网格并检查是否完成
+      const currentGrid = this.sudokuGame.getCurrentGrid();
+      if (!currentGrid) {
+        return false;
+      }
+      
+      // 检查是否所有格子都填满且符合数独规则
+      const size = currentGrid.length;
+      for (let row = 0; row < size; row++) {
+        for (let col = 0; col < size; col++) {
+          if (currentGrid[row][col] === 0) {
+            return false; // 还有空格
+          }
+        }
+      }
+      
+      // 检查数独规则
+      return SudokuValidator.isGridValid(currentGrid);
+    } catch (error) {
+      console.error(`[Game] 检查游戏完成状态时出错:`, error);
+      return false;
+    }
+  }
+
+  /**
+   * 创建UI按钮
+   */
+  private createUIButtons(): void {
+    // 跳转按钮
+    this.jumpButton = this.uiManager.createInteractiveButton({
+      type: UIElementType.JUMP_BUTTON,
+      visible: true,
+      interactive: true,
+      depth: 550,
+      animationConfig: {
+        entrance: true,
+        duration: 500,
+        delay: 800
+      }
+    });
+    
+    // ✨ 新增：监听按钮点击事件，触发下载
+    if (this.jumpButton) {
+      this.jumpButton.addEventListener('click', () => {
+        download();
+      });
+    }
+
+    // 产品信息
+    this.productInfo = this.uiManager.createProductInfo({
+      type: UIElementType.PRODUCT_INFO,
+      visible: true,
+      interactive: false,
+      depth: 500,
+      animationConfig: {
+        entrance: true,
+        duration: 500,
+        delay: 600
+      }
+    });
+  }
+
+  /**
+   * 创建手指引导
+   */
+  private createFingerGuide(): void {
+    // 获取第一个空格位置作为初始引导位置
+    const emptyCell = this.findFirstEmptyCell();
+    if (!emptyCell) return;
+
+    const boardType = this.currentLevel === GameLevel.LEVEL_1 ? '3x3' : '9x9';
+    const cellPosition = this.layoutManager.getBoardCellPosition(boardType, emptyCell.row, emptyCell.col);
+    
+    this.fingerGuide = this.uiManager.createFingerGuide({
+      type: UIElementType.FINGER_GUIDE,
+      visible: true,
+      interactive: false,
+      depth: 900,
+      targetPosition: {
+        x: cellPosition.x,
+        y: cellPosition.y
+      },
+      pulseAnimation: true,
+      autoHide: false,
+      animationConfig: {
+        entrance: true,
+        duration: 500,
+        delay: 1000
+      }
+    });
+  }
+
+  /**
+   * 初始化高亮系统
+   */
+  private initializeHighlightSystem(): void {
+    const boardType = this.currentLevel === GameLevel.LEVEL_1 ? '3x3' : '9x9';
+    this.highlightSystem = new HighlightSystem(this, boardType, DEFAULT_HIGHLIGHT_CONFIG);
+  }
+
+  // === 事件处理方法 ===
+
+  /**
+   * 处理游戏流程状态变化
+   */
+  private handleFlowStateChange(data: any): void {
+    const { state, previousState } = data;
+    
+    switch (state) {
+      case GameFlowState.TUTORIAL:
+        this.handleTutorialStart();
+        break;
+        
+      case GameFlowState.PLAYING:
+        this.handleGameStart();
+        break;
+        
+      case GameFlowState.LEVEL_COMPLETE:
+        this.handleLevelComplete();
+        break;
+        
+      case GameFlowState.LEVEL_SWITCHING:
+        this.handleLevelSwitching();
+        break;
+        
+      case GameFlowState.GAME_COMPLETE:
+        this.handleGameComplete();
+        break;
+        
+      case GameFlowState.AUTO_REDIRECT:
+        this.handleAutoRedirect();
+        break;
+    }
+  }
+
+  /**
+   * 处理反馈事件
+   */
+  private handleFeedbackEvent(data: any): void {
+    // 根据反馈类型更新UI
+    switch (data.type) {
+      case FeedbackType.SUCCESS:
+        this.updateSuccessVisuals(data);
+        break;
+        
+      case FeedbackType.ERROR:
+        this.updateErrorVisuals(data);
+        break;
+        
+      case FeedbackType.LEVEL_COMPLETE:
+        this.updateLevelCompleteVisuals(data);
+        break;
+    }
+  }
+
+  /**
+   * 处理教程开始
+   */
+  private handleTutorialStart(): void {
+    
+    // 显示教程相关UI
+  }
+
+  /**
+   * 处理游戏开始
+   */
+  private handleGameStart(): void {
+    
+    // 隐藏引导，启用交互
+  }
+
+  /**
+   * 处理关卡完成
+   */
+  private handleLevelComplete(): void {
+    
+    // 播放完成动画
+  }
+
+  /**
+   * 处理关卡切换
+   */
+  private handleLevelSwitching(): void {
+    
+    this.isSwitchingLevel = true;
+    this.pendingLevelSwitchTarget = GameLevel.LEVEL_2;
+  }
+
+  /**
+   * 监听流程控制器发出的场景切换事件
+   * 在淡出动画完成并确认目标关卡后执行实际切换
+   */
+  private onSceneChange(data: any): void {
+    if (!data) {
+      return;
+    }
+    
+    const targetLevel: GameLevel | undefined = data.to ?? data.level ?? data.targetLevel;
+    
+    
+    if (targetLevel === undefined) {
+      return;
+    }
+    
+    // 避免重复切换到当前关卡
+    if (targetLevel === this.currentLevel && !this.pendingLevelSwitchTarget) {
+      
+      return;
+    }
+    
+    this.pendingLevelSwitchTarget = null;
+    
+    if (targetLevel === GameLevel.LEVEL_2) {
+      if (this.currentLevel !== GameLevel.LEVEL_2) {
+        this.switchToLevel2().catch(error => {
+          console.error('[Game] 切换到第二关失败:', error);
+        });
+      }
+    } else if (targetLevel === GameLevel.LEVEL_1) {
+      // TODO: 如需支持返回第一关，可在此实现对应逻辑
+      
+    }
+  }
+
+
+  /**
+   * 处理自动跳转
+   */
+  private handleAutoRedirect(): void {
+    
+    // 执行跳转逻辑
+  }
+
+  /**
+   * 更新成功视觉效果
+   */
+  private updateSuccessVisuals(data: any): void {
+    if (data.position && this.currentBoard) {
+      // 更新棋盘显示
+      // this.currentBoard.showSuccessAt(data.position);
+    }
+  }
+
+  /**
+   * 更新错误视觉效果
+   */
+  private updateErrorVisuals(data: any): void {
+    if (data.position && this.currentBoard) {
+      // 更新棋盘显示
+      // this.currentBoard.showErrorAt(data.position);
+    }
+  }
+
+  /**
+   * 更新关卡完成视觉效果
+   */
+  private updateLevelCompleteVisuals(data: any): void {
+    // 在关卡完成时保持当前分数显示
+    // 不需要更新星星，因为现在只显示分数
+    
+  }
+  
+  /**
+   * 监听分数更新事件
+   *
+   * ✅ 修复：只使用一个事件监听器，避免重复处理
+   * - 删除了 stateChange 监听器（会导致重复调用 updateScore）
+   * - 只保留 scoreUpdated 监听器（统一的分数更新入口）
+   * - GameState 会同时触发 stateChange 和 scoreUpdated，使用 scoreUpdated 即可
+   */
+  private listenToScoreUpdates(): void {
+    // 保存监听器引用，用于后续移除
+    this.scoreUpdatedHandler = (data: any) => {
+      // 检查是否为正确移动，如果是则播放粒子动画
+      if (data.reason === 'correct_move' && data.position && this.starBoard && this.currentBoard) {
+        // 1. 确定目标星星索引（当前未满的星星）
+        const targetStarIndex = this.starBoard.getNextUnfilledStarIndex();
+        
+        // 2. 获取源位置（格子的世界坐标中心）
+        const cellWorldPos = this.currentBoard.getCellWorldCenter(data.position.row, data.position.col);
+        
+        if (cellWorldPos) {
+          // 3. 播放粒子飞行动画，并在完成时更新分数显示
+          // 使用 breakdown 精确计算粒子数量（而非 delta）
+          let particleCount = 0;
+
+          // 基础分：填写成功就有5分
+          particleCount += 5;
+
+          // 检测完成的结构（需要访问棋盘数据）
+          if (data.position && this.sudokuGame) {
+            const { row, col } = data.position;
+            const grid = this.sudokuGame.getCurrentGrid();
+            const solution = this.sudokuGame.getSolutionGrid();
+            const levelConfig = this.sudokuGame.getCurrentLevelConfig();
+            const initialGrid = levelConfig.initialGrid;
+            const gridSize = grid.length;
+            
+            // 检查行是否完成
+            let rowComplete = true;
+            for (let c = 0; c < gridSize; c++) {
+              const isInitial = initialGrid[row][c] !== 0;
+              const isCorrect = grid[row][c] === solution[row][c] && grid[row][c] !== 0;
+              if (!isInitial && !isCorrect) {
+                rowComplete = false;
+                break;
+              }
+            }
+            if (rowComplete) {
+              particleCount += 10;
+            }
+            
+            // 检查列是否完成
+            let colComplete = true;
+            for (let r = 0; r < gridSize; r++) {
+              const isInitial = initialGrid[r][col] !== 0;
+              const isCorrect = grid[r][col] === solution[r][col] && grid[r][col] !== 0;
+              if (!isInitial && !isCorrect) {
+                colComplete = false;
+                break;
+              }
+            }
+            if (colComplete) {
+              particleCount += 10;
+            }
+            
+            // 检查3×3区域是否完成
+            const boxSize = 3;
+            const boxRow = Math.floor(row / boxSize) * boxSize;
+            const boxCol = Math.floor(col / boxSize) * boxSize;
+            let boxComplete = true;
+            for (let r = boxRow; r < boxRow + boxSize; r++) {
+              for (let c = boxCol; c < boxCol + boxSize; c++) {
+                const isInitial = initialGrid[r][c] !== 0;
+                const isCorrect = grid[r][c] === solution[r][c] && grid[r][c] !== 0;
+                if (!isInitial && !isCorrect) {
+                  boxComplete = false;
+                  break;
+                }
+              }
+              if (!boxComplete) break;
+            }
+            if (boxComplete) {
+              particleCount += 50;
+            }
+          }
+          
+          this.starBoard.playParticleToStar(
+            cellWorldPos.x,
+            cellWorldPos.y,
+            targetStarIndex,
+            particleCount,
+            () => {
+              // ✅ 粒子到达后才更新分数显示和星星
+              if (this.starBoard && typeof data.newScore === 'number') {
+                this.starBoard.updateScore(data.newScore, true);
+                const starCount = gameStateManager.getStarCount();
+                this.starBoard.updateStars(starCount, true);
+              }
+            }
+          );
+          
+          // ✅ 提前结束，不在这里更新
+          return;
+        }
+      }
+      
+      // 非正确移动时立即更新（错误、关卡完成等）
+      if (this.starBoard && typeof data.newScore === 'number') {
+        
+        // 更新分数显示
+        this.starBoard.updateScore(data.newScore, true);
+        
+        // 更新星星显示
+        const starCount = gameStateManager.getStarCount();
+        
+        this.starBoard.updateStars(starCount, true);
+      }
+    };
+    
+    // 注册监听器
+    EventBus.on('scoreUpdated', this.scoreUpdatedHandler);
+  }
+
+  /**
+   * 监听关卡切换事件
+   *
+   * ⚠️ 注意：由于关卡切换动画需要在新棋盘创建完成后才能播放，
+   * 现在改为在 switchToLevel2() 中手动触发动画，
+   * 此监听器保留仅用于日志记录和调试
+   */
+  private listenToLevelChange(): void {
+    // 保存监听器引用，用于后续移除
+    this.levelChangeHandler = (data: any) => {
+      // 确认事件数据中包含关卡信息
+      if (!data || typeof data.toLevel !== 'number') {
+        console.warn('[Game] 关卡切换事件数据无效:', data);
+        return;
+      }
+      
+      const fromLevel = data.fromLevel;
+      const toLevel = data.toLevel;
+      
+      
+      
+      
+      // 🔧 修复：移除通过事件触发动画的逻辑
+      // 原因：事件触发时新棋盘可能还未创建，导致动画无法播放
+      // 新方案：在 switchToLevel2() 中创建新棋盘后直接调用动画
+    };
+    
+    // 注册监听器 - 保留用于日志记录
+    
+    
+    gameStateManager.addEventListener(GameEventType.LEVEL_CHANGE, this.levelChangeHandler);
+    
+  }
+
+  // === 辅助方法 ===
+
+  /**
+   * 检测并设置屏幕方向
+   */
+  private detectAndSetOrientation(): void {
+    // 使用实际窗口尺寸进行方向检测
+    const windowWidth = window.innerWidth;
+    const windowHeight = window.innerHeight;
+    const actualOrientation = windowWidth > windowHeight ?
+        ScreenOrientation.LANDSCAPE : ScreenOrientation.PORTRAIT;
+    
+    // 🔧 修复：只在方向真正改变时才更新，避免重复调用
+    if (this.currentOrientation !== actualOrientation) {
+      
+      this.currentOrientation = actualOrientation;
+      this.layoutManager.setOrientation(actualOrientation);
+    }
+  }
+
+  /**
+   * 预加载必要资源
+   */
+  private async preloadEssentialAssets(): Promise<void> {
+    try {
+      await this.assetManager.preloadEssentialAssets();
+      
+    } catch (error) {
+      console.error('资源预加载失败:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * 加载当前关卡
+   */
+  private loadCurrentLevel(): void {
+    const levelConfig = this.sudokuGame.getCurrentLevelConfig();
+    
+    if (!levelConfig || !this.currentBoard) {
+      // 关卡配置或棋盘不存在
+      return;
+    }
+
+    // 设置棋盘解答和预设数字
+    if (levelConfig.solution) {
+      this.currentBoard.setSolutionGrid(levelConfig.solution);
+    }
+    
+    this.currentBoard.setPresetNumbers(levelConfig.initialGrid);
+  }
+
+
+  /**
+   * 找到第一个空格
+   */
+  private findFirstEmptyCell(): CellPosition | null {
+    try {
+      const currentGrid = this.sudokuGame.getCurrentGrid();
+      
+      for (let row = 0; row < currentGrid.length; row++) {
+        for (let col = 0; col < currentGrid[row].length; col++) {
+          if (currentGrid[row][col] === 0) {
+            return { row, col };
+          }
+        }
+      }
+      
+      return null;
+    } catch (error) {
+      console.error('寻找空格失败:', error);
+      return null;
+    }
+  }
+
+  /**
+   * 获取需要淡出淡入的游戏元素（不包括背景）
+   */
+  private getGameElementsForFade(): Phaser.GameObjects.GameObject[] {
+    const elements: Phaser.GameObjects.GameObject[] = [];
+    
+    // 添加当前棋盘
+    if (this.currentBoard) {
+      elements.push(this.currentBoard);
+    }
+    
+    // 添加当前标题
+    if (this.currentTitle) {
+      elements.push(this.currentTitle);
+    }
+    
+    // 添加数字选择器
+    this.numberSelector.forEach(sprite => {
+      if (sprite && sprite.active) {
+        elements.push(sprite);
+      }
+    });
+    
+    // 添加计分板（与棋盘一起淡出）
+    if (this.starBoard) {
+      elements.push(this.starBoard);
+    }
+    
+    return elements;
+  }
+  
+  private async switchToLevel2(): Promise<void> {
+    this.pendingLevelSwitchTarget = null;
+    this.currentLevel = GameLevel.LEVEL_2;
+    
+    // 更新标题
+    if (this.currentTitle) {
+      this.currentTitle.destroy();
+      this.currentTitle = this.uiManager.createTitle(TitleType.LEVEL2, {
+        type: UIElementType.TITLE,
+        visible: true,
+        interactive: false,
+        depth: 600
+      });
+    }
+    
+    // 重新创建9x9棋盘
+    if (this.currentBoard) {
+      this.currentBoard.destroy();
+      this.createGameBoard();
+    }
+    
+    // 重新初始化高亮系统
+    this.initializeHighlightSystem();
+    
+    // 加载第二关数据
+    this.loadCurrentLevel();
+    
+    // 更新布局以应用配置文件中的位置设置
+    this.updateLayout();
+    
+    // 🎯 关键修复：在updateLayout()之后更新计分板配置和位置
+    // 这样可以确保位置计算基于最新的布局状态
+    if (this.starBoard && this.currentBoard) {
+      // 获取第二关的星级配置
+      const level2Config = gameStateManager.getScoreConfig().level2;
+      
+      
+      // 在淡出状态下直接更新计分板配置和位置（不使用动画）
+      this.starBoard.updateForLevelTransition(this.currentBoard, level2Config.starThresholds);
+      
+      
+    } else {
+      console.warn('[Game] StarBoard或新棋盘不存在，无法更新计分板');
+    }
+    
+    // 重新设置点击交互系统
+    this.setupClickInteraction();
+    
+    // 重新初始化两步式引导控制器
+    this.initializeTwoStepGuide();
+    
+    // 收集需要淡入的游戏元素（棋盘、标题、数字选择器和计分板）
+    const elementsToFadeIn: Phaser.GameObjects.GameObject[] = [];
+    if (this.currentBoard) {
+      elementsToFadeIn.push(this.currentBoard);
+    }
+    if (this.currentTitle) {
+      elementsToFadeIn.push(this.currentTitle);
+    }
+    if (this.starBoard) {
+      elementsToFadeIn.push(this.starBoard);
+    }
+    this.numberSelector.forEach(sprite => {
+      if (sprite) {
+        elementsToFadeIn.push(sprite);
+      }
+    });
+    
+    // 执行淡入动画（400ms）- 计分板和棋盘一起淡入
+    await this.animationManager.fadeInGameElements(elementsToFadeIn, 400);
+    
+    // 重新启动引导系统（延迟以确保所有组件初始化完成）
+    this.time.delayedCall(500, () => {
+      this.startGuideAndTutorial();
+    });
+    
+    this.isSwitchingLevel = false;
+  }
+
+  /**
+   * 游戏状态变化处理
+   */
+  private onGameStateChange(event: any): void {
+    // 状态变化处理逻辑
+  }
+
+  /**
+   * 窗口尺寸变化处理
+   */
+  private onResize(): void {
+    if (!this.gameInitialized) return;
+    
+    // 🔧 优化防递归：记录但继续执行关键更新
+    if (this.isResizing) {
+      // Resize called during resize, allowing camera update
+      // 至少更新camera
+      const canvasSize = this.layoutManager.getCanvasSize();
+      this.cameras.main.setViewport(0, 0, canvasSize.width, canvasSize.height);
+      this.cameras.main.setSize(canvasSize.width, canvasSize.height);
+      return;
+    }
+    
+    this.isResizing = true;
+    
+    try {
+      // 检测方向变化
+      const oldOrientation = this.currentOrientation;
+      this.detectAndSetOrientation();
+      
+      // 只在方向真正改变时才更新布局，避免频繁的重复更新
+      if (oldOrientation !== this.currentOrientation) {
+        // 更新Canvas尺寸
+        const canvasSize = this.layoutManager.getCanvasSize();
+        this.scale.setGameSize(canvasSize.width, canvasSize.height);
+        
+        // 添加显式Camera更新
+        this.cameras.main.setViewport(0, 0, canvasSize.width, canvasSize.height);
+        this.cameras.main.setSize(canvasSize.width, canvasSize.height);
+        
+        // 更新布局
+        this.updateLayout();
+      }
+    } finally {
+      this.isResizing = false;
+    }
+  }
+
+  /**
+   * 更新布局
+   */
+  private updateLayout(): void {
+    if (!this.gameInitialized || !this.isSystemsReady) {
+      
+      return;
+    }
+    
+    const updateStartTime = Date.now();
+    
+    try {
+      // 1. 注册所有UI元素到横竖屏管理器
+      this.registerUIElementsForOrientation();
+      
+      // 2. 通过横竖屏管理器进行平滑切换
+      this.orientationManager.transitionToOrientation(this.currentOrientation);
+      
+      // 3. 更新所有UI元素通过UIManager（使用新配置系统）
+      this.uiManager.updateLayout(this.currentOrientation);
+      
+      // 4. 更新棋盘位置（使用配置集成系统）
+      this.updateBoardLayout();
+      
+      // 5. 更新数字选择器布局（使用配置集成系统）
+      this.updateNumberSelectorLayout();
+      
+      // 6. 更新引导元素布局
+      this.updateGuideLayout();
+      
+      // 7. 更新调试可视化（已禁用）
+      // this.updateDebugVisuals();
+      
+      // 8. 验证布局有效性
+      if (!this.layoutManager.validateLayoutNew()) {
+        console.warn('[Game] 新配置系统布局验证失败，使用兼容性验证');
+        this.layoutManager.validateLayout();
+      }
+      
+      // 9. 记录性能统计
+      const updateTime = Date.now() - updateStartTime;
+      
+      
+      
+    } catch (error) {
+      console.error('[Game] 布局更新失败:', error);
+      // layoutDebugger.recordLayoutUpdate(Date.now() - updateStartTime);
+    }
+  }
+
+  /**
+   * 注册UI元素到横竖屏管理器
+   */
+  private registerUIElementsForOrientation(): void {
+    const elementsMap = new Map<string, any>();
+    
+    // 注册主要UI元素
+    if (this.currentTitle) elementsMap.set('title', this.currentTitle);
+    if (this.starBoard) elementsMap.set('starBoard', this.starBoard);
+    if (this.fingerGuide) elementsMap.set('fingerGuide', this.fingerGuide);
+    if (this.jumpButton) elementsMap.set('interactiveButton', this.jumpButton);
+    if (this.productInfo) elementsMap.set('productInfo', this.productInfo);
+    if (this.currentBoard) elementsMap.set('board', this.currentBoard);
+    
+    // 注册数字选择器
+    this.numberSelector.forEach((numberSprite, index) => {
+      elementsMap.set(`number-${index}`, numberSprite);
+    });
+    
+    // 批量注册到横竖屏管理器
+    this.orientationManager.registerElements(elementsMap);
+  }
+
+  /**
+   * 更新调试可视化
+   */
+  private updateDebugVisuals(): void {
+    try {
+      const elementsMap = new Map<string, any>();
+      
+      // 收集所有UI元素
+      if (this.currentTitle) elementsMap.set('title', this.currentTitle);
+      if (this.starBoard) elementsMap.set('starBoard', this.starBoard);
+      if (this.fingerGuide) elementsMap.set('fingerGuide', this.fingerGuide);
+      if (this.jumpButton) elementsMap.set('interactiveButton', this.jumpButton);
+      if (this.productInfo) elementsMap.set('productInfo', this.productInfo);
+      if (this.currentBoard) elementsMap.set('board', this.currentBoard);
+      
+      // 更新调试可视化
+      // layoutDebugger.drawDebugVisuals(elementsMap, this.currentOrientation);
+      
+    } catch (error) {
+      // 更新调试可视化失败
+    }
+  }
+
+  /**
+   * 更新棋盘布局
+   */
+  private updateBoardLayout(): void {
+    if (!this.currentBoard) return;
+    
+    const boardType = this.currentLevel === GameLevel.LEVEL_1 ? '3x3' : '9x9';
+    const isLandscape = this.currentOrientation === ScreenOrientation.LANDSCAPE;
+    
+    try {
+      // 使用新配置系统获取棋盘配置
+      const elementName = boardType === '3x3' ? 'board3x3' : 'board9x9';
+      const config = getElementConfig(elementName, isLandscape);
+      
+      if (config?.position) {
+        this.currentBoard.setPosition(config.position.x, config.position.y);
+        
+        // 如果有缩放配置，应用缩放
+        if (config.scale !== undefined) {
+          if (typeof config.scale === 'number') {
+            this.currentBoard.setScale(config.scale);
+          } else {
+            this.currentBoard.setScale(config.scale.x, config.scale.y);
+          }
+        }
+      } else {
+        // 兼容性：使用原有方法
+        const boardElement = boardType === '3x3' ? LayoutElement.BOARD_3X3 : LayoutElement.BOARD_9X9;
+        const position = this.layoutManager.getElementPosition(boardElement);
+        this.currentBoard.setPosition(position.x, position.y);
+        
+        
+      }
+      
+      // 🔧 关键修复：更新SudokuBoard内部的数字精灵位置
+      if (this.currentBoard && typeof this.currentBoard.updateLayout === 'function') {
+        
+        this.currentBoard.updateLayout(this.currentOrientation, false); // 禁用动画效果，确保瞬时更新
+        
+      } else {
+        console.warn(`[Game] currentBoard没有updateLayout方法，可能是类型不匹配`);
+      }
+      
+    } catch (error) {
+      console.error('[Game] 更新棋盘布局失败:', error);
+    }
+  }
+
+  /**
+   * 更新数字选择器布局
+   */
+  private updateNumberSelectorLayout(): void {
+    if (this.numberSelector.length === 0) return;
+    
+    const isLandscape = this.currentOrientation === ScreenOrientation.LANDSCAPE;
+    
+    try {
+      // 使用新配置系统
+      const selectorConfig = getNumberSelectorConfig(isLandscape);
+      
+      if (selectorConfig) {
+        this.numberSelector.forEach((numberSprite, index) => {
+          const x = selectorConfig.position.x + index * selectorConfig.spacing;
+          const y = selectorConfig.position.y;
+          numberSprite.setPosition(x, y);
+          
+          // 如果有字体大小配置，应用到文本元素（如果支持的话）
+          if (selectorConfig.fontSize && (numberSprite as any).setFontSize) {
+            (numberSprite as any).setFontSize(selectorConfig.fontSize);
+          }
+        });
+      } else {
+        // 兼容性：使用原有方法
+        const specs = this.layoutManager.getNumberSelectorSpecs();
+        const selectorBounds = this.layoutManager.getElementBounds(LayoutElement.NUMBER_SELECTOR);
+        
+        this.numberSelector.forEach((numberSprite, index) => {
+          const x = selectorBounds.position.x + index * specs.spacing;
+          const y = selectorBounds.position.y;
+          numberSprite.setPosition(x, y);
+        });
+      }
+    } catch (error) {
+      console.error('[Game] 更新数字选择器布局失败:', error);
+    }
+  }
+
+  /**
+   * 更新引导元素布局
+   */
+  private updateGuideLayout(): void {
+    if (!this.fingerGuide) return;
+
+    const fingerGuide = this.fingerGuide;
+    const isLandscape = this.currentOrientation === ScreenOrientation.LANDSCAPE;
+
+    // 在重新计算位置前隐藏引导，避免方向切换时的位移闪烁
+    fingerGuide.hide(false);
+
+    let targetPosition: { x: number; y: number } | null = null;
+
+    try {
+      const guideConfig = getElementConfig('fingerGuide', isLandscape);
+
+      if (guideConfig?.position) {
+        targetPosition = { x: guideConfig.position.x, y: guideConfig.position.y };
+        
+      } else {
+        const emptyCell = this.findFirstEmptyCell();
+        if (emptyCell) {
+          const boardType = this.currentLevel === GameLevel.LEVEL_1 ? '3x3' : '9x9';
+
+          try {
+            targetPosition = getBoardCellPosition(boardType, emptyCell.row, emptyCell.col, isLandscape);
+          } catch (utilError) {
+            const cellPosition = this.layoutManager.getBoardCellPosition(boardType, emptyCell.row, emptyCell.col);
+            targetPosition = {
+              x: cellPosition.x,
+              y: cellPosition.y
+            };
+          }
+        }
+      }
+    } catch (error) {
+      console.error('[Game] 更新引导元素布局失败:', error);
+    }
+
+    if (targetPosition) {
+      fingerGuide.moveToPosition(targetPosition, false);
+      fingerGuide.show(true);
+    }
+  }
+
+  /**
+   * 获取系统状态
+   */
+  public getSystemStatus(): any {
+    return {
+      gameInitialized: this.gameInitialized,
+      systemsReady: this.isSystemsReady,
+      currentLevel: this.currentLevel,
+      currentOrientation: this.currentOrientation,
+      flowState: this.gameFlowController?.getCurrentState(),
+      clickCount: this.gameFlowController?.getClickCount() || 0,
+      inputEnabled: this.inputSystem?.getConfig().enablePointer,
+      eventQueueSize: this.eventSystem?.getQueueStatus().size || 0
+    };
+  }
+
+  /**
+   * 销毁场景
+   */
+  destroy(): void {
+    // 移除事件监听器（防止内存泄漏和重复监听）
+    if (this.scoreUpdatedHandler) {
+      EventBus.off('scoreUpdated', this.scoreUpdatedHandler);
+      this.scoreUpdatedHandler = undefined;
+    }
+    
+    if (this.levelChangeHandler) {
+      gameStateManager.removeEventListener(GameEventType.LEVEL_CHANGE, this.levelChangeHandler);
+      this.levelChangeHandler = undefined;
+    }
+    
+    // 移除 resize 监听器
+    this.scale.off('resize', this.onResize, this);
+    
+    // 销毁交互系统
+    if (this.interactionController) {
+      this.interactionController.destroy();
+    }
+    
+    if (this.gameFlowController) {
+      this.gameFlowController.destroy();
+    }
+    
+    if (this.feedbackController) {
+      this.feedbackController.destroy();
+    }
+    
+    if (this.inputSystem) {
+      this.inputSystem.destroy();
+    }
+    
+    if (this.eventSystem) {
+      this.eventSystem.destroy();
+    }
+    
+    // 销毁UI组件
+    if (this.currentBoard) {
+      this.currentBoard.destroy();
+    }
+    
+    if (this.highlightSystem) {
+      this.highlightSystem.destroy();
+    }
+    
+    this.numberSelector.forEach(sprite => sprite.destroy());
+    this.numberSelector = [];
+    
+    // Phaser Scene 没有 destroy 方法，这里移除
+    // super.destroy();
+  }
+
+  /**
+   * 销毁引导和音效系统
+   */
+  private destroyGuideAndAudioSystems(): void {
+    // 清理新的引导系统
+    if (this.twoStepGuideController) {
+      this.twoStepGuideController.destroy();
+    }
+    
+    // 清理 GuideSystem（视觉渲染器）
+    if (this.guideSystem) {
+      this.guideSystem.destroy();
+    }
+    
+    if (this.guideAnimations) {
+      this.guideAnimations.destroy();
+    }
+    
+    if (this.audioSystem) {
+      this.audioSystem.destroy();
+    }
+    
+    if (this.animationManager) {
+      this.animationManager.destroy();
+    }
+  }
+
+  /**
+   * 获取引导系统状态
+   */
+  public getGuideSystemStatus(): any {
+    return {
+      twoStepGuideController: this.twoStepGuideController ? 'initialized' : 'not_initialized',
+      guideSystem: this.guideSystem ? this.guideSystem.getCurrentState() : 'not_initialized',
+      audioSystem: this.audioSystem ? this.audioSystem.getSystemStatus() : 'not_initialized'
+    };
+  }
+
+  /**
+   * 手动触发引导
+   */
+  public triggerGuide(type: string): void {
+    if (this.twoStepGuideController) {
+      this.twoStepGuideController.startGuide();
+    }
+  }
+
+  /**
+   * 手动播放音效
+   */
+  public playSound(trigger: SoundTrigger): void {
+    if (this.audioSystem) {
+      this.audioSystem.playSound(trigger);
+    }
+  }
+
+  /**
+   * 切换音效静音
+   */
+  public toggleAudio(): void {
+    if (this.audioSystem) {
+      this.audioSystem.toggleMute();
+    }
+  }
+
+  /**
+   * 获取指定数字的精灵对象
+   * @param number 数字 1-9
+   * @returns 对应的 NumberSprite，如果不存在返回 undefined
+   */
+  public getNumberSprite(number: number): NumberSprite | undefined {
+    return this.numberSpritesMap.get(number);
+  }
+
+  /**
+   * 获取指定数字的世界坐标中心点
+   * @param number 数字 1-9
+   * @returns 世界坐标 {x, y}，如果精灵不存在返回 null
+   */
+  public getNumberWorldPosition(number: number): { x: number; y: number } | null {
+    const sprite = this.numberSpritesMap.get(number);
+    if (!sprite) {
+      // 数字精灵不存在
+      return null;
+    }
+    
+    // 使用 getWorldTransformMatrix 获取世界坐标
+    const matrix = sprite.getWorldTransformMatrix();
+    
+    // 如果 origin 不是 (0.5, 0.5)，需要调整到中心点
+    const originX = sprite.originX;
+    const originY = sprite.originY;
+    const width = sprite.displayWidth;
+    const height = sprite.displayHeight;
+    
+    const centerX = matrix.tx + (0.5 - originX) * width;
+    const centerY = matrix.ty + (0.5 - originY) * height;
+    
+    
+    return { x: centerX, y: centerY };
+  }
+}

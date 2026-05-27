@@ -1,0 +1,260 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c6e60ce00397249c695764b9bf82d339, type: 3}
+  m_Name: ColorVersion
+  m_EditorClassIdentifier: 
+  mapWidth: 9
+  mapHeight: 11
+  hexSize: 1
+  useDiamondLayout: 1
+  centerColumnHeight: 11
+  totalColumns: 9
+  hexPrefab: {fileID: 6592149160997228930, guid: 032f44f1ba7ee40e18492af68a901d1c,
+    type: 3}
+  tiles:
+  - gridPosition: {x: 0, y: 2}
+    direction: 4
+    isActive: 1
+  - gridPosition: {x: 0, y: 3}
+    direction: 4
+    isActive: 1
+  - gridPosition: {x: 0, y: 4}
+    direction: 4
+    isActive: 1
+  - gridPosition: {x: 0, y: 5}
+    direction: 4
+    isActive: 1
+  - gridPosition: {x: 0, y: 6}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 0, y: 7}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 0, y: 8}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 1, y: 1}
+    direction: 4
+    isActive: 1
+  - gridPosition: {x: 1, y: 2}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 1, y: 3}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 1, y: 4}
+    direction: 1
+    isActive: 1
+  - gridPosition: {x: 1, y: 5}
+    direction: 1
+    isActive: 1
+  - gridPosition: {x: 1, y: 6}
+    direction: 1
+    isActive: 1
+  - gridPosition: {x: 1, y: 7}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 1, y: 8}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 2, y: 1}
+    direction: 4
+    isActive: 1
+  - gridPosition: {x: 2, y: 2}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 2, y: 3}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 2, y: 4}
+    direction: 0
+    isActive: 1
+  - gridPosition: {x: 2, y: 5}
+    direction: 0
+    isActive: 1
+  - gridPosition: {x: 2, y: 6}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 2, y: 7}
+    direction: 1
+    isActive: 1
+  - gridPosition: {x: 2, y: 8}
+    direction: 4
+    isActive: 1
+  - gridPosition: {x: 2, y: 9}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 3, y: 0}
+    direction: 4
+    isActive: 1
+  - gridPosition: {x: 3, y: 1}
+    direction: 1
+    isActive: 1
+  - gridPosition: {x: 3, y: 2}
+    direction: 2
+    isActive: 1
+  - gridPosition: {x: 3, y: 3}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 3, y: 4}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 3, y: 5}
+    direction: 1
+    isActive: 1
+  - gridPosition: {x: 3, y: 6}
+    direction: 1
+    isActive: 1
+  - gridPosition: {x: 3, y: 7}
+    direction: 1
+    isActive: 1
+  - gridPosition: {x: 3, y: 8}
+    direction: 4
+    isActive: 1
+  - gridPosition: {x: 3, y: 9}
+    direction: 1
+    isActive: 1
+  - gridPosition: {x: 4, y: 0}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 4, y: 1}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 4, y: 2}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 4, y: 3}
+    direction: 2
+    isActive: 1
+  - gridPosition: {x: 4, y: 4}
+    direction: 2
+    isActive: 1
+  - gridPosition: {x: 4, y: 5}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 4, y: 6}
+    direction: 1
+    isActive: 1
+  - gridPosition: {x: 4, y: 7}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 4, y: 8}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 4, y: 9}
+    direction: 1
+    isActive: 1
+  - gridPosition: {x: 4, y: 10}
+    direction: 1
+    isActive: 1
+  - gridPosition: {x: 5, y: 0}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 5, y: 1}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 5, y: 2}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 5, y: 3}
+    direction: 2
+    isActive: 1
+  - gridPosition: {x: 5, y: 4}
+    direction: 1
+    isActive: 1
+  - gridPosition: {x: 5, y: 5}
+    direction: 1
+    isActive: 1
+  - gridPosition: {x: 5, y: 6}
+    direction: 1
+    isActive: 1
+  - gridPosition: {x: 5, y: 7}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 5, y: 8}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 5, y: 9}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 6, y: 1}
+    direction: 4
+    isActive: 1
+  - gridPosition: {x: 6, y: 2}
+    direction: 2
+    isActive: 1
+  - gridPosition: {x: 6, y: 3}
+    direction: 0
+    isActive: 1
+  - gridPosition: {x: 6, y: 4}
+    direction: 0
+    isActive: 1
+  - gridPosition: {x: 6, y: 5}
+    direction: 0
+    isActive: 1
+  - gridPosition: {x: 6, y: 6}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 6, y: 7}
+    direction: 1
+    isActive: 1
+  - gridPosition: {x: 6, y: 8}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 6, y: 9}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 7, y: 1}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 7, y: 2}
+    direction: 2
+    isActive: 1
+  - gridPosition: {x: 7, y: 3}
+    direction: 2
+    isActive: 1
+  - gridPosition: {x: 7, y: 4}
+    direction: 2
+    isActive: 1
+  - gridPosition: {x: 7, y: 5}
+    direction: 4
+    isActive: 1
+  - gridPosition: {x: 7, y: 6}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 7, y: 7}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 7, y: 8}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 8, y: 2}
+    direction: 2
+    isActive: 1
+  - gridPosition: {x: 8, y: 3}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 8, y: 4}
+    direction: 2
+    isActive: 1
+  - gridPosition: {x: 8, y: 5}
+    direction: 2
+    isActive: 1
+  - gridPosition: {x: 8, y: 6}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 8, y: 7}
+    direction: 3
+    isActive: 1
+  - gridPosition: {x: 8, y: 8}
+    direction: 3
+    isActive: 1

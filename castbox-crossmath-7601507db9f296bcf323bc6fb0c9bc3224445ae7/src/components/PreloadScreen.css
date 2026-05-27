@@ -1,0 +1,51 @@
+.preload-screen {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 9999;
+    transition: opacity 0.5s ease-out;
+    pointer-events: none;
+}
+
+.preload-screen.fade-out {
+    opacity: 0;
+}
+
+.preload-content {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.preload-icon {
+    width: 200px;
+    height: 200px;
+    object-fit: contain;
+    /* 图标动画：从1.2倍缩放到1倍，透明度从0到1，500ms，延迟200ms */
+    animation: fadeInScale 500ms ease-out 200ms both;
+}
+
+/* 淡入缩放动画 - 使用弹性缓出效果 */
+@keyframes fadeInScale {
+    0% {
+        opacity: 0;
+        transform: scale(1.2);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+/* 响应式设计 - 移动设备 */
+@media (max-width: 768px) {
+    .preload-icon {
+        width: 150px;
+        height: 150px;
+    }
+}

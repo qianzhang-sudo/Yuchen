@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>网格显示模式测试</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            font-family: Arial, sans-serif;
+            background-color: #f0f0f0;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        h1 {
+            color: #333;
+            text-align: center;
+        }
+        .test-links {
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+            margin: 30px 0;
+            flex-wrap: wrap;
+        }
+        .test-link {
+            display: inline-block;
+            padding: 15px 30px;
+            background-color: #4CAF50;
+            color: white;
+            text-decoration: none;
+            border-radius: 5px;
+            transition: background-color 0.3s;
+            font-size: 16px;
+        }
+        .test-link:hover {
+            background-color: #45a049;
+        }
+        .test-link.debug {
+            background-color: #ff9800;
+        }
+        .test-link.debug:hover {
+            background-color: #e68900;
+        }
+        .instructions {
+            background-color: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            margin: 20px 0;
+        }
+        .instructions h2 {
+            color: #333;
+            margin-top: 0;
+        }
+        .mode-comparison {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin: 20px 0;
+        }
+        .mode-box {
+            background-color: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .mode-box h3 {
+            margin-top: 0;
+            color: #333;
+        }
+        .mode-box ul {
+            margin: 10px 0;
+            padding-left: 20px;
+        }
+        .mode-box.normal {
+            border-left: 4px solid #4CAF50;
+        }
+        .mode-box.debug {
+            border-left: 4px solid #ff9800;
+        }
+        code {
+            background-color: #f4f4f4;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-family: 'Courier New', monospace;
+        }
+        .iframe-container {
+            margin: 20px 0;
+            text-align: center;
+        }
+        iframe {
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            background-color: white;
+        }
+        @media (max-width: 768px) {
+            .mode-comparison {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎮 数独游戏网格显示模式测试</h1>
+        
+        <div class="instructions">
+            <h2>📋 测试说明</h2>
+            <p>本页面用于测试数独游戏的网格显示模式切换功能。系统支持两种显示模式：</p>
+            <ul>
+                <li><strong>正常模式（默认）</strong>：显示美观的网格背景图片</li>
+                <li><strong>调试模式</strong>：显示手绘网格线，便于查看交互逻辑</li>
+            </ul>
+        </div>
+
+        <div class="mode-comparison">
+            <div class="mode-box normal">
+                <h3>✨ 正常模式</h3>
+                <ul>
+                    <li>使用精美的网格背景图片</li>
+                    <li>适合正常游戏体验</li>
+                    <li>视觉效果更美观</li>
+                    <li>默认启用此模式</li>
+                </ul>
+                <p><strong>访问方式：</strong></p>
+                <p><code>index.html</code> 或 <code>index.html?debug=0</code></p>
+            </div>
+            
+            <div class="mode-box debug">
+                <h3>🐛 调试模式</h3>
+                <ul>
+                    <li>使用Canvas绘制的手绘网格线</li>
+                    <li>便于开发调试</li>
+                    <li>清晰显示网格结构</li>
+                    <li>通过URL参数启用</li>
+                </ul>
+                <p><strong>访问方式：</strong></p>
+                <p><code>index.html?debug=1</code></p>
+            </div>
+        </div>
+
+        <div class="test-links">
+            <a href="index.html" class="test-link" target="_blank">
+                🎮 启动正常模式
+            </a>
+            <a href="index.html?debug=1" class="test-link debug" target="_blank">
+                🐛 启动调试模式
+            </a>
+        </div>
+
+        <div class="instructions">
+            <h2>🔍 如何验证</h2>
+            <ol>
+                <li>点击上方按钮分别打开两种模式</li>
+                <li>观察网格显示效果的差异：
+                    <ul>
+                        <li>正常模式应显示网格背景图片（board-3x3.png 或 board-9x9.png）</li>
+                        <li>调试模式应显示Canvas绘制的线条网格</li>
+                    </ul>
+                </li>
+                <li>验证两种模式下的交互功能是否正常：
+                    <ul>
+                        <li>点击单元格</li>
+                        <li>拖拽数字</li>
+                        <li>高亮效果</li>
+                    </ul>
+                </li>
+                <li>检查控制台日志，应该能看到模式切换的提示信息</li>
+            </ol>
+        </div>
+
+        <div class="instructions">
+            <h2>💡 技术实现</h2>
+            <p>系统通过以下方式实现模式切换：</p>
+            <ul>
+                <li><code>DebugModeDetector</code> 类检测URL中的 <code>debug</code> 参数</li>
+                <li><code>SudokuBoard</code> 组件根据模式选择不同的渲染方式：
+                    <ul>
+                        <li>正常模式：调用 <code>drawImageGrid()</code> 方法显示图片</li>
+                        <li>调试模式：调用 <code>drawDebugGrid()</code> 方法绘制线条</li>
+                    </ul>
+                </li>
+                <li>两种模式共享相同的交互层，确保功能一致</li>
+            </ul>
+        </div>
+
+        <div class="instructions">
+            <h2>📊 预期结果</h2>
+            <table style="width: 100%; border-collapse: collapse;">
+                <thead>
+                    <tr style="background-color: #f0f0f0;">
+                        <th style="padding: 10px; text-align: left; border: 1px solid #ddd;">测试项</th>
+                        <th style="padding: 10px; text-align: left; border: 1px solid #ddd;">正常模式</th>
+                        <th style="padding: 10px; text-align: left; border: 1px solid #ddd;">调试模式</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td style="padding: 10px; border: 1px solid #ddd;">网格显示</td>
+                        <td style="padding: 10px; border: 1px solid #ddd;">背景图片</td>
+                        <td style="padding: 10px; border: 1px solid #ddd;">Canvas线条</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 10px; border: 1px solid #ddd;">控制台日志</td>
+                        <td style="padding: 10px; border: 1px solid #ddd;">"正常模式(网格图片)"</td>
+                        <td style="padding: 10px; border: 1px solid #ddd;">"调试模式(手绘网格)"</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 10px; border: 1px solid #ddd;">交互功能</td>
+                        <td style="padding: 10px; border: 1px solid #ddd;">正常工作</td>
+                        <td style="padding: 10px; border: 1px solid #ddd;">正常工作</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 10px; border: 1px solid #ddd;">性能表现</td>
+                        <td style="padding: 10px; border: 1px solid #ddd;">较快（图片渲染）</td>
+                        <td style="padding: 10px; border: 1px solid #ddd;">正常（Canvas绘制）</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</body>
+</html>

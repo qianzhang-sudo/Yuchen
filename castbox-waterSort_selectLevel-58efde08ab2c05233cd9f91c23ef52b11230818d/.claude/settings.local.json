@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(for file in src/game/components/BottleMaskManager.ts src/game/components/BottleLiquidManager.ts src/game/components/bottle.ts src/game/components/BottleDebugUtils.ts)",
+      "Bash(do echo \"Processing $file...\")",
+      "Bash(done)",
+      "Bash(npm run build:*)",
+      "Bash(grep:*)",
+      "Read(//d//**)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}

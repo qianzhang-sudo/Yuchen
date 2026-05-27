@@ -1,0 +1,7 @@
+{
+  "name": "playables",
+  "private": true,
+  "scripts": {
+    "dev": "cd simulator && npm run dev"
+  }
+}

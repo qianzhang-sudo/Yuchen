@@ -1,0 +1,77 @@
+// 所有语言的 yourBrain 和 age 翻译
+// 格式：语言代码: yourBrain翻译, age翻译
+
+af: Jou brein, Ouderdom:
+sq: Truri yt, Mosha:
+am: የእርስዎ አእምሮ, ዕድሜ:
+ar: دماغك, العمر:
+hy_AM: Ձեր ուղեղը, Տարիք:
+az_AZ: Beyniniz, Yaş:
+be: Ваш мозг, Узрост:
+bn_BD: আপনার মস্তিষ্ক, বয়স:
+eu_ES: Zure burua, Adina:
+bg: Вашият мозък, Възраст:
+my_MM: သင့်ဦးနှောက်, အသက်:
+ca: El teu cervell, Edat:
+hr: Vaš mozak, Dob:
+cs_CZ: Váš mozek, Věk:
+da_DK: Din hjerne, Alder:
+nl_NL: Je brein, Leeftijd:
+et: Teie aju, Vanus:
+fil: Ang iyong utak, Edad:
+fi_FI: Aivosi, Ikä:
+fr_FR: Votre cerveau, Âge:
+fr_CA: Votre cerveau, Âge:
+gl: O teu cerebro, Idade:
+ka_GE: თქვენი ტვინი, ასაკი:
+de_DE: Dein Gehirn, Alter:
+el_GR: Ο εγκέφαλός σου, Ηλικία:
+gu: તમારું મગજ, ઉંમર:
+he_IL: המוח שלך, גיל:
+hi: आपका दिमाग, आयु:
+hu_HU: Az agyad, Kor:
+is_IS: Heilinn þinn, Aldur:
+id: Otakmu, Umur:
+it_IT: Il tuo cervello, Età:
+ja_JP: あなたの脳, 年齢:
+kn_IN: ನಿಮ್ಮ ಮೆದುಳು, ವಯಸ್ಸು:
+kk: Сіздің миыңыз, Жас:
+km_KH: ខួរក្បាលរបស់អ្នក, អាយុ:
+ko_KR: 당신의 뇌, 나이:
+ky_KG: Сиздин мээңиз, Жаш:
+lo_LA: ສະໝອງຂອງເຈົ້າ, ອາຍຸ:
+lv: Jūsu smadzenes, Vecums:
+lt: Jūsų smegenys, Amžius:
+mk_MK: Вашиот мозок, Возраст:
+ms_MY: Otak anda, Umur:
+ms: Otak anda, Umur:
+ml_IN: നിങ്ങളുടെ മസ്തിഷ്കം, പ്രായം:
+mr_IN: तुमचा मेंदू, वय:
+mn_MN: Таны тархи, Нас:
+ne_NP: तपाईंको दिमाग, उमेर:
+no_NO: Hjernen din, Alder:
+fa: مغز شما, سن:
+pl_PL: Twój mózg, Wiek:
+pt_BR: Seu cérebro, Idade:
+pt_PT: O teu cérebro, Idade:
+pa: ਤੁਹਾਡਾ ਦਿਮਾਗ, ਉਮਰ:
+ro: Creierul tău, Vârstă:
+ru_RU: Ваш мозг, Возраст:
+sr: Ваш мозак, Године:
+si_LK: ඔබේ මොළය, වයස:
+sk: Váš mozog, Vek:
+sl: Tvoji možgani, Starost:
+es_ES: Tu cerebro, Edad:
+es_US: Tu cerebro, Edad:
+es_419: Tu cerebro, Edad:
+sw: Ubongo wako, Umri:
+sv_SE: Din hjärna, Ålder:
+tl: Ang iyong utak, Edad:
+ta_IN: உங்கள் மூளை, வயது:
+te_IN: మీ మెదడు, వయస్సు:
+th: สมองของคุณ, อายุ:
+tr_TR: Beynin, Yaş:
+uk: Ваш мозок, Вік:
+ur: آپ کا دماغ, عمر:
+vi: Bộ não của bạn, Tuổi:
+zu: Ubuchopho bakho, Iminyaka:

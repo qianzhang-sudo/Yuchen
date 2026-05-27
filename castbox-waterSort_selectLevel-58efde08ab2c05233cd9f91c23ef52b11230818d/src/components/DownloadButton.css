@@ -1,0 +1,55 @@
+.download-button-container {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    z-index: 1000;
+    cursor: pointer;
+    animation: pulse 2s infinite;
+}
+
+.download-button {
+    width: 180px;  /* 竖屏默认大小增加到1.5倍 (120px * 1.5) */
+    height: auto;
+    transition: transform 0.3s ease;
+    filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.3));
+}
+
+.download-button:hover {
+    transform: scale(1.1);
+}
+
+.download-button:active {
+    transform: scale(0.95);
+}
+
+/* 脉冲动画 */
+@keyframes pulse {
+    0% {
+        transform: scale(1);
+    }
+    50% {
+        transform: scale(1.05);
+    }
+    100% {
+        transform: scale(1);
+    }
+}
+
+/* 响应式设计 - 横屏模式 */
+@media (orientation: landscape) {
+    .download-button {
+        width: 120px;  /* 横屏保持原来的大小 */
+    }
+}
+
+/* 小屏幕竖屏 */
+@media (max-width: 480px) and (orientation: portrait) {
+    .download-button-container {
+        bottom: 15px;
+        right: 15px;
+    }
+
+    .download-button {
+        width: 150px;  /* 小屏幕竖屏稍微小一点 */
+    }
+}

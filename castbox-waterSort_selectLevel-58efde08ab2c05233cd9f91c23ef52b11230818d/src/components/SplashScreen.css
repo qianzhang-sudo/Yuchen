@@ -1,0 +1,412 @@
+/* 开场动画组件样式 */
+.splash-screen {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 1000;
+  cursor: pointer;
+  overflow: hidden;
+  background: transparent; /* 改为透明背景，让游戏场景可见 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 背景图片容器 */
+.splash-background {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+
+.splash-background img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+
+/* 标题文字 */
+.splash-title {
+  position: absolute;
+  z-index: 3;
+  opacity: 1; /* 直接显示，不要延时动画 */
+  /* 移除延时动画，让文案一开始就显示 */
+}
+
+.splash-title img {
+  max-width: 65vw; /* 从80vw减小到65vw，缩小约19% */
+  height: auto;
+}
+
+/* 点击提示文字 */
+.splash-instruction {
+  position: absolute;
+  z-index: 3;
+  opacity: 1; /* 直接显示，不要延时动画 */
+  /* 移除延时动画，让文案一开始就显示 */
+}
+
+.splash-instruction img {
+  max-width: 45vw; /* 从60vw减小到45vw，缩小约25% */
+  height: auto;
+  opacity: 0;
+}
+
+/* 流动液体 */
+.flowing-liquid {
+  position: absolute;
+  z-index: 2;
+  opacity: 0;
+  transform: translateY(-100vh);
+  transition: opacity 0.3s linear;
+  width: 100vw;
+  height: 100vh;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  background-position: 0 0;
+}
+
+/* 液体下落动画 */
+.flowing-liquid.animate {
+  opacity: 1;
+  animation: liquidFall 1s linear forwards;
+}
+
+/* 响应式布局 - 横屏 */
+.splash-screen.landscape .splash-title {
+  top: 5%;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.splash-screen.landscape .splash-instruction {
+  bottom: 25%;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.splash-screen.landscape .flowing-liquid {
+  top: 0;
+  left: 0;
+  transform: translateY(-100vh);
+}
+
+/* 响应式布局 - 竖屏 */
+.splash-screen.portrait .splash-title {
+  top: 25%;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.splash-screen.portrait .splash-instruction {
+  bottom: 30%;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.splash-screen.portrait .flowing-liquid {
+  top: 0;
+  left: 0;
+  transform: translateY(-100vh);
+}
+
+/* 动画定义 */
+@keyframes titleFadeIn {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+
+@keyframes instructionFadeIn {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+
+/* 标题和文案淡出动画 */
+.splash-title.fade-out,
+.splash-instruction.fade-out {
+  animation: textFadeOut 0.4s ease-out forwards;
+}
+
+@keyframes textFadeOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes liquidFall {
+  0% {
+    transform: translateY(-100vh);
+    opacity: 1;
+  }
+  60% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(100vh);
+    opacity: 0.8;
+  }
+}
+
+/* 背景图片隐藏动画 - 在液体覆盖屏幕时隐藏 */
+@keyframes backgroundHideOnCover {
+  0% {
+    opacity: 1;
+  }
+  59% {
+    opacity: 1;
+  }
+  60% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* 背景立即隐藏 */
+.splash-screen.background-hiding .splash-background {
+  opacity: 0;
+  transition: opacity 0.3s ease-out;
+}
+
+/* 完成状态 */
+.splash-screen.complete {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s ease-out;
+}
+
+/* 背景图片在液体覆盖屏幕时隐藏（动画60%时） */
+.splash-screen.liquid-falling .splash-background {
+  animation: backgroundHideOnCover 1s linear forwards;
+}
+
+
+/* 移动端优化 */
+@media (max-width: 768px) {
+  .splash-title img {
+    max-width: 70vw; /* 从85vw减小到70vw */
+  }
+  
+  .splash-instruction img {
+    max-width: 55vw; /* 从70vw减小到55vw */
+  }
+}
+
+/* 超小屏幕优化 */
+@media (max-width: 480px) {
+  .splash-title img {
+    max-width: 75vw; /* 从90vw减小到75vw */
+  }
+  
+  .splash-instruction img {
+    max-width: 60vw; /* 从75vw减小到60vw */
+    opacity: 0;
+  }
+  
+  .splash-screen.portrait .splash-title {
+    top: 5%;
+  }
+  
+  .splash-screen.portrait .splash-instruction {
+    bottom: 25%;
+  }
+}
+
+/* 高分辨率屏幕优化 */
+@media (min-width: 1920px) {
+  .splash-title img {
+    max-width: 50vw; /* 从60vw减小到50vw */
+  }
+  
+  .splash-instruction img {
+    max-width: 35vw; /* 从40vw减小到35vw */
+  }
+}
+
+/* 触摸设备优化 */
+@media (hover: none) and (pointer: coarse) {
+  .splash-screen {
+    cursor: default;
+  }
+}
+
+/* 减少动画效果（用户偏好） */
+@media (prefers-reduced-motion: reduce) {
+  .splash-title,
+  .splash-instruction,
+  .flowing-liquid,
+  .splash-background img {
+    animation-duration: 0.3s !important;
+  }
+  
+  .splash-screen.complete {
+    transition-duration: 0.1s !important;
+  }
+}
+
+/* 点击手势指示样式 */
+.click-gesture {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 4;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 0.4s ease-out;
+}
+
+.click-gesture.hide {
+  opacity: 0;
+}
+
+/* 点击圆圈样式 */
+.click-circle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  animation: circlePulse 1s ease-in-out infinite;
+}
+
+.click-circle img {
+  display: block;
+}
+
+/* 手指图标样式 */
+.finger-icon {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform-origin: left top;
+  animation: fingerScale 1s ease-in-out infinite;
+
+}
+
+.finger-icon img {
+  /* 移除width和height设置，使用原始图片尺寸 */
+  display: block;
+  max-width: 20vw; /* 设置最大宽度为20%视口宽度 */
+  max-height: 20vh; /* 设置最大高度为20%视口高度 */
+  margin-left: -1vw;
+  margin-top: -2vh;;
+}
+
+/* 圆圈脉冲动画 */
+@keyframes circlePulse {
+  0% {
+    transform: translate(-50%, -50%) scale(0.8);
+    opacity: 1;
+  }
+  50% {
+    transform: translate(-50%, -50%) scale(1.2);
+    opacity: 0.3;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(0.8);
+    opacity: 1;
+  }
+}
+
+/* 手指缩放动画 */
+@keyframes fingerScale {
+  0% {
+    transform: scale(1);
+    transform-origin: left top;
+  }
+  50% {
+    transform: scale(0.8);
+    transform-origin: left top;
+  }
+  100% {
+    transform: scale(1);
+    transform-origin: left top;
+  }
+}
+
+/* 响应式调整 - 横屏 */
+.splash-screen.landscape .click-circle img {
+  width: 70px;
+  height: 70px;
+}
+
+.splash-screen.landscape .finger-icon img {
+  /* 移除width设置，使用原始图片尺寸 */
+}
+
+/* 响应式调整 - 竖屏 */
+.splash-screen.portrait .click-circle img {
+  width: 55px;
+  height: 55px;
+}
+
+.splash-screen.portrait .finger-icon img {
+  /* 移除width设置，使用原始图片尺寸 */
+}
+
+/* 移动端优化 */
+@media (max-width: 768px) {
+  .click-circle img {
+    width: 50px;
+    height: 50px;
+  }
+  
+  .finger-icon img {
+    /* 移除width设置，使用原始图片尺寸 */
+  }
+}
+
+/* 超小屏幕优化 */
+@media (max-width: 480px) {
+  .click-circle img {
+    width: 45px;
+    height: 45px;
+  }
+  
+  .finger-icon img {
+    /* 移除width设置，使用原始图片尺寸 */
+  }
+}
+
+/* 高分辨率屏幕优化 */
+@media (min-width: 1920px) {
+  .click-circle img {
+    width: 80px;
+    height: 80px;
+  }
+  
+  .finger-icon img {
+    /* 移除width设置，使用原始图片尺寸 */
+  }
+}
+
+/* 减少动画效果（用户偏好） */
+@media (prefers-reduced-motion: reduce) {
+  .click-circle,
+  .finger-icon {
+    animation-duration: 2s !important;
+  }
+}

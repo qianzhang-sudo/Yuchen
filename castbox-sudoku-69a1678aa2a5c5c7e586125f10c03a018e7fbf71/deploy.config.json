@@ -1,0 +1,190 @@
+{
+  "deployment": {
+    "environments": {
+      "production": {
+        "name": "生产环境",
+        "buildCommand": "npm run build:enhanced",
+        "outputDir": "dist",
+        "baseUrl": "./",
+        "enableCompression": true,
+        "enableCaching": true,
+        "enableServiceWorker": false,
+        "optimization": {
+          "minify": true,
+          "treeshaking": true,
+          "codeSplitting": true,
+          "bundleAnalysis": false
+        },
+        "quality": {
+          "enableTypeCheck": true,
+          "enableLinting": true,
+          "maxBundleSize": "10MB",
+          "performanceThreshold": 90
+        }
+      },
+      "staging": {
+        "name": "预发布环境",
+        "buildCommand": "npm run build:staging",
+        "outputDir": "dist",
+        "baseUrl": "./",
+        "enableCompression": true,
+        "enableCaching": true,
+        "enableServiceWorker": true,
+        "optimization": {
+          "minify": true,
+          "treeshaking": true,
+          "codeSplitting": true,
+          "bundleAnalysis": true
+        },
+        "quality": {
+          "enableTypeCheck": true,
+          "enableLinting": true,
+          "maxBundleSize": "15MB",
+          "performanceThreshold": 85
+        }
+      },
+      "development": {
+        "name": "开发环境",
+        "buildCommand": "npm run dev",
+        "outputDir": "dist",
+        "baseUrl": "./",
+        "enableCompression": false,
+        "enableCaching": false,
+        "enableServiceWorker": false,
+        "optimization": {
+          "minify": false,
+          "treeshaking": false,
+          "codeSplitting": false,
+          "bundleAnalysis": false
+        },
+        "quality": {
+          "enableTypeCheck": false,
+          "enableLinting": false,
+          "maxBundleSize": "50MB",
+          "performanceThreshold": 60
+        }
+      }
+    },
+    "cdn": {
+      "enabled": false,
+      "baseUrl": "",
+      "regions": ["global"],
+      "cacheControl": {
+        "html": "no-cache",
+        "js": "max-age=31536000",
+        "css": "max-age=31536000",
+        "images": "max-age=31536000",
+        "fonts": "max-age=31536000"
+      }
+    },
+    "monitoring": {
+      "enableErrorTracking": true,
+      "enablePerformanceTracking": true,
+      "enableUserAnalytics": false,
+      "errorThreshold": 5,
+      "performanceThreshold": {
+        "fcp": 2000,
+        "lcp": 4000,
+        "fid": 100,
+        "cls": 0.1
+      }
+    }
+  },
+  "security": {
+    "contentSecurityPolicy": {
+      "enabled": true,
+      "directives": {
+        "default-src": ["'self'"],
+        "script-src": ["'self'", "'unsafe-inline'", "'unsafe-eval'"],
+        "style-src": ["'self'", "'unsafe-inline'"],
+        "img-src": ["'self'", "data:", "blob:"],
+        "font-src": ["'self'", "data:"],
+        "connect-src": ["'self'"],
+        "media-src": ["'self'", "blob:"],
+        "object-src": ["'none'"],
+        "base-uri": ["'self'"],
+        "form-action": ["'self'"]
+      }
+    },
+    "headers": {
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
+      "X-XSS-Protection": "1; mode=block",
+      "Referrer-Policy": "strict-origin-when-cross-origin",
+      "Permissions-Policy": "camera=(), microphone=(), geolocation=()"
+    }
+  },
+  "assets": {
+    "optimization": {
+      "images": {
+        "formats": ["webp", "png", "jpg"],
+        "quality": 85,
+        "progressive": true,
+        "maxWidth": 2048,
+        "maxHeight": 2048
+      },
+      "audio": {
+        "formats": ["mp3", "ogg"],
+        "bitrate": 128,
+        "compression": "medium"
+      },
+      "fonts": {
+        "formats": ["woff2", "woff"],
+        "preload": true,
+        "display": "swap"
+      }
+    },
+    "preloading": {
+      "critical": [
+        "main.js",
+        "main.css",
+        "game-core.js"
+      ],
+      "prefetch": [
+        "game-optimization.js",
+        "audio/*"
+      ]
+    }
+  },
+  "compatibility": {
+    "browsers": {
+      "chrome": ">=63",
+      "firefox": ">=67",
+      "safari": ">=11.1",
+      "edge": ">=79",
+      "ie": "11"
+    },
+    "polyfills": {
+      "es6": true,
+      "webgl": false,
+      "webaudio": true,
+      "localstorage": true
+    },
+    "fallbacks": {
+      "webgl": "canvas2d",
+      "webaudio": "html5audio",
+      "localstorage": "memory"
+    }
+  },
+  "testing": {
+    "preDeployment": {
+      "unitTests": true,
+      "integrationTests": true,
+      "e2eTests": false,
+      "performanceTests": true,
+      "compatibilityTests": true
+    },
+    "postDeployment": {
+      "healthCheck": true,
+      "performanceCheck": true,
+      "functionalCheck": true
+    },
+    "rollback": {
+      "automatic": false,
+      "threshold": {
+        "errorRate": 10,
+        "performanceDegradation": 30
+      }
+    }
+  }
+}

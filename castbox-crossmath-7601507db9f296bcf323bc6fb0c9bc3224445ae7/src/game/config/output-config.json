@@ -1,0 +1,1724 @@
+{
+  "_description": {
+    "showProductAfterCount": "预留：填写正确格数阈值（当前产品弹窗在全部待填格填满时触发，见 enableProductPopup）。默认值: 14",
+    "enableProductPopup": "是否在关卡全部待填格正确填满后显示产品/商店弹窗（React ProductPopup）。默认 true；设为 false 则通关不弹窗。",
+    "numberFlightAnim": "数字池↔棋盘飞行动画与答错反馈(ms/数值)。时长：correctFlightMs、wrongApproachMs、wrongImpactMs、wrongReturnMs。答错红闪：wrongRedFlashDelayMs（间隔）、wrongRedFlashRepeat（Phaser repeat，与首帧合计 repeat+1 次）。摇晃：wrongShakeDurationMs、wrongShakeInitialAmplitudeDeg、wrongShakeDamping、wrongShakeBaseFrequencyHz、wrongShakeMaxFrequencyHz。阴影：wrongShadowBumpMs（飞回时阴影进出）、wrongShadowAlignMs（落地对齐）。wrongCompleteDelayMs：错误序列后解锁交互延迟。扁平键可加前缀 numberFlightWrong… 覆盖对应字段。",
+    "tutorialIdleDelay": "引导提示的间隔时间(毫秒)。用户无操作后多久显示引导。默认值: 3000 (3秒)",
+    "tutorialMaxCount": "最大引导显示次数。-1表示不限制，正数表示最多显示的次数。超过此次数后将停止引导。默认值: -1 (不限制)",
+    "tutorialFingerScale": "引导手势 finger.png 的整体缩放倍率（>0）。最终缩放 = tutorialPointerScale.portrait|landscape × tutorialFingerScale。默认值: 1",
+    "tutorialPointerScale": "引导手势基础缩放，支持按横竖屏分别配置。格式：{ \"portrait\": 0.5, \"landscape\": 0.3 }。最终缩放 = tutorialPointerScale.portrait|landscape × tutorialFingerScale。默认值: { \"portrait\": 0.5, \"landscape\": 0.3 }",
+    "tutorialFingerPivotOffset": "引导手势以贴图中心 (0.5, 0.5) 为基准的相对旋转锚点偏移。x/y 取值建议 -0.5 ~ 0.5，例如 { \"x\": 0.18, \"y\": -0.22 } 可把旋转中心往右上手动挪到更接近指尖的位置。默认值: { \"x\": 0, \"y\": 0 }",
+    "tutorialTargetOffsets": "引导手指相对目标点的显示偏移，支持按横竖屏分别配置。格式：{ \"portrait\": { \"board\": { \"x\": 0, \"y\": 0 }, \"numberPool\": { \"x\": 48, \"y\": 48 } }, \"landscape\": { \"board\": { \"x\": 0, \"y\": 0 }, \"numberPool\": { \"x\": 48, \"y\": 48 } } }。兼容旧格式 { \"board\": {...}, \"numberPool\": {...} }，会作为 portrait/landscape 的共同回退值。",
+    "tutorialFingerShadowOffset": "手指阴影相对手指本体的位置偏移（像素）。例如 { \"x\": 50, \"y\": 5 } 表示阴影在手指右下方。默认值: { \"x\": 50, \"y\": 5 }",
+    "tutorialFingerRotationDeg": "引导手指摆动角度（度），与设计稿「逆时针」一致，填正数即可。rest：静止/较小角；peak：摆动到的较大角。会取 min/max 映射到 Phaser 旋转。默认 rest 30、peak 45。",
+    "showFpsLabel": "是否显示左上角 FPS 文本。默认值: false。",
+    "playGameIntroAnimation": "是否播放游戏开头入场动画总开关（当前用于控制开场 CTA 呼吸动效）。默认 true；设为 false 时跳过该开场动效。",
+    "playNumberPoolIntro": "是否播放数字池首次出现的依次弹入动画。默认 true；设为 false 时数字块直接显示并立即触发引导就绪回调。",
+    "ORIENTATION_CONFIG": "横竖屏布局（均在 ORIENTATION_CONFIG.portrait|landscape 下）。board、numberPool 各含 position（x、y 为几何中心 normalized 0~1）与 scale（整体缩放 >0，默认 1）。兼容旧版扁平字段 boardPosition/boardScale、numberPoolPosition/numberPoolScale。",
+    "GROUP_CONTAINER_CONFIG": "分组容器位移配置（均在 GROUP_CONTAINER_CONFIG.portrait|landscape 下）。group1/group2 的 x、y 取值范围 -1~1：-1 最左/最上，0 居中，1 最右/最下。该值会映射为相对屏幕中心的偏移量。",
+    "UI_CONFIG": "界面元素位置与缩放（normalized 0~1）。crossMathImage：CrossMath.png，中心点 position + scale（0=隐藏），与 icon-full 独立。installTextImage：installText.png 贴图（与 installButton 的 install.png 无关），position + scale（0=隐藏）。installTextLabel：叠加在右上角 installTextImage 上的多语言字符串，offset 为相对 installTextImage 中心的像素偏移，width/height 为白底文本框尺寸（<=0 时回退到 installTextImage 显示尺寸），fontSize 为字号，scale 为整体缩放（0=隐藏）。title.position / title.scale：icon-full；installButton：CTA。subtitle.brain.text 为默认回退文案；如需多语言，请在顶层 multi_language 中配置 textA / textB / textC。",
+    "multi_language": "多语言文案字典。textA 用于顶部 'Can you solve this level?'，textB 用于 install 按钮文字，textC 用于右上角 installText 位置的叠加字符串。写法：{ \"textA\": { \"en\": \"...\" }, \"textB\": { \"en\": \"...\" }, \"textC\": { \"en\": \"...\" } }",
+    "STYLE_CONFIG": {
+      "shared": "可选。numberImageScales：数字池与填入格绿色 num-*、运算符 op-* 在单元格内 fit 后的额外倍率，key 为 Phaser 纹理名（如 num-38、op-plus）；不含棋盘黑色数字。blackNumberImageScales：仅棋盘预填黑色贴图 board-num-*（key 可写 board-num-17 或 num-17，二者在此表内互为别名）；与 numberImageScales 独立。缺省或非法视为 1。合并顺序：默认 → shared → portrait|landscape 各自覆盖。",
+      "portrait": {
+        "cell": "竖屏格子配置，支持 size/cellSize 和 borderWidth",
+        "numberPool": "竖屏数字池：columns/rows；horizontalGap、verticalGap 可为 0~1（相对逻辑画布宽 1080 / 高 1920），或写 >1 表示像素"
+      },
+      "landscape": {
+        "cell": "横屏格子配置，支持 size/cellSize 和 borderWidth",
+        "numberPool": "横屏数字池：columns/rows；horizontalGap、verticalGap 可为 0~1（相对逻辑画布宽 1920 / 高 1080），或写 >1 表示像素"
+      }
+    },
+    "puzzle": {
+      "id": "关卡唯一标识符",
+      "difficulty": "关卡难度。可选值: 'easy'(简单), 'medium'(中等), 'hard'(困难)",
+      "grid": "谜题棋盘数据。11x9的二维数组，每个格子可以是: 空字符串(不渲染), '0'(待填写), 数字(预填数字), 运算符(+,-,x,d,=)。注意: x代表乘号×, d代表除号÷",
+      "availableNumbers": "可用数字池。玩家可以从这些数字中选择填入空格",
+      "solution": "答案配置。与grid结构相同，'0'位置填入正确答案，用于验证玩家的填写是否正确",
+      "hintEmptyCellOrders": "可选。引导手指指空格时的优先级分组：二维数组，第 0 组优先；仅在当前组仍存在未填空格时从该组内随机（NONE_SELECTED）或在该组内做智能选格（已选数字后指空格）；该组全部填完后自动用下一组。坐标可写 { \"row\": 0, \"col\": 2 } 或 [0,2]。若各组与当前候选均无交集则回退为原有全表逻辑。"
+    }
+  },
+  "firstErrorAgeStep": 2,
+  "nextErrorAgeStep": 4,
+  "correctStep": 4,
+  "showProductAfterCount": 14,
+  "numberFlightAnim": {
+    "correctFlightMs": 400,
+    "wrongApproachMs": 500,
+    "wrongImpactMs": 10,
+    "wrongReturnMs": 400,
+    "wrongRedFlashDelayMs": 150,
+    "wrongRedFlashRepeat": 4,
+    "wrongShakeDurationMs": 400,
+    "wrongShakeInitialAmplitudeDeg": 20,
+    "wrongShakeDamping": 1.5,
+    "wrongShakeBaseFrequencyHz": 2,
+    "wrongShakeMaxFrequencyHz": 5,
+    "wrongShadowBumpMs": 250,
+    "wrongShadowAlignMs": 150,
+    "wrongCompleteDelayMs": 500
+  },
+  "tutorialIdleDelay": 5000,
+  "tutorialMaxCount": -1,
+  "tutorialFingerScale": 1.5,
+  "tutorialPointerScale": {
+    "portrait": 0.5,
+    "landscape": 0.45
+  },
+  "tutorialFingerPivotOffset": {
+    "x": -0.5,
+    "y": -0.5
+  },
+  "tutorialTargetOffsets": {
+    "portrait": {
+      "board": {
+        "x": 0,
+        "y": 10
+      },
+      "numberPool": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "landscape": {
+      "board": {
+        "x": 0,
+        "y": 10
+      },
+      "numberPool": {
+        "x": -10,
+        "y": 0
+      }
+    }
+  },
+  "tutorialFingerShadowOffset": {
+    "x": 10,
+    "y": 10
+  },
+  "tutorialFingerRotationDeg": {
+    "rest": 0,
+    "peak": 30
+  },
+  "showFpsLabel": false,
+  "playGameIntroAnimation": false,
+  "playNumberPoolIntro": false,
+  "ORIENTATION_CONFIG": {
+    "portrait": {
+      "board": {
+        "position": {
+          "x": 0.5,
+          "y": 0.43
+        },
+        "scale": 1.1
+      },
+      "numberPool": {
+        "position": {
+          "x": 0.5,
+          "y": 0.8
+        },
+        "scale": 1.1
+      }
+    },
+    "landscape": {
+      "board": {
+        "position": {
+          "x": 0.5,
+          "y": 0.54
+        },
+        "scale": 1
+      },
+      "numberPool": {
+        "position": {
+          "x": 0.5,
+          "y": 0.46
+        },
+        "scale": 1
+      }
+    }
+  },
+  "GROUP_CONTAINER_CONFIG": {
+    "portrait": {
+      "group1": {
+        "x": 0,
+        "y": 0
+      },
+      "group2": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "landscape": {
+      "group1": {
+        "x": -0.48,
+        "y": 0
+      },
+      "group2": {
+        "x": 0.4,
+        "y": 0
+      }
+    }
+  },
+  "multi_language": {
+    "textA": {
+      "en": "Can you solve this level?",
+      "zh_CN": "你能解这关吗？",
+      "zh_HK": "你能解這關嗎？",
+      "zh_TW": "你能解這關嗎？",
+      "ja_JP": "あなた、このレベル解ける？",
+      "ko_KR": "너 이 레벨 풀 수 있어?",
+      "es_ES": "¿Puedes resolver este nivel?",
+      "fr_FR": "Tu peux résoudre ce niveau ?",
+      "de_DE": "Kannst du dieses Level lösen?",
+      "it_IT": "Puoi risolvere questo livello?",
+      "pt_BR": "Você resolve esse nível?",
+      "ru_RU": "Сможешь решить этот уровень?",
+      "ar": "هل يمكنك حل هذه المرحلة؟",
+      "hi_IN": "क्या तुम यह लेवल सॉल्व कर सकते हो?",
+      "th": "คุณแก้ด่านนี้ได้ไหม?",
+      "vi": "Bạn có giải được màn này không?",
+      "id": "Kamu bisa solve level ini?",
+      "tr_TR": "Bu seviyeyi çözebilir misin?",
+      "pl_PL": "Czy potrafisz rozwiązać ten poziom?",
+      "nl_NL": "Kun jij dit level oplossen?"
+    },
+    "textB": {
+      "en": "PLAY NOW",
+      "zh_CN": "马上玩",
+      "zh_HK": "立即玩",
+      "zh_TW": "立即玩",
+      "ja_JP": "今すぐプレイ",
+      "ko_KR": "지금 플레이",
+      "es_ES": "JUEGA YA",
+      "fr_FR": "JOUE MAINTENANT",
+      "de_DE": "JETZT SPIELEN",
+      "it_IT": "GIOCA ORA",
+      "pt_BR": "JOGUE AGORA",
+      "ru_RU": "ИГРАЙ СЕЙЧАС",
+      "ar": "العب الآن",
+      "hi_IN": "अभी खेलो",
+      "th": "เล่นเลย",
+      "vi": "CHƠI NGAY",
+      "id": "MAIN SEKARANG",
+      "tr_TR": "ŞİMDİ OYNA",
+      "pl_PL": "GRAJ TERAZ",
+      "nl_NL": "SPEEL NU"
+    },
+    "textC": {
+      "en": "Install",
+      "zh_CN": "安装",
+      "zh_HK": "安裝",
+      "zh_TW": "安裝",
+      "ja_JP": "インストール",
+      "ko_KR": "설치",
+      "es_ES": "Instalar",
+      "fr_FR": "Installer",
+      "de_DE": "Installieren",
+      "it_IT": "Installa",
+      "pt_BR": "Instalar",
+      "ru_RU": "Установить",
+      "ar": "تثبيت",
+      "hi_IN": "इंस्टॉल",
+      "th": "ติดตั้ง",
+      "vi": "Cài đặt",
+      "id": "Instal",
+      "tr_TR": "Yükle",
+      "pl_PL": "Zainstaluj",
+      "nl_NL": "Installeren"
+    }
+  },
+  "UI_CONFIG": {
+    "portrait": {
+      "title": {
+        "position": {
+          "x": 0.2,
+          "y": 0.07
+        },
+        "scale": 0.8
+      },
+      "subtitle": {
+        "brain": {
+          "position": {
+            "x": 0.5,
+            "y": 0.15
+          },
+          "scale": 1,
+          "fontSize": 70,
+          "fontColor": "#000000",
+          "fontFamily": "\"Noto Sans SC\", \"PingFang SC\", sans-serif"
+        },
+        "textGroup": {
+          "position": {
+            "x": 0.694444,
+            "y": 0.0625
+          },
+          "scale": 1,
+          "lineSpacing": 220,
+          "horizontalSpacing": 15,
+          "line1": {
+            "i18nKey": "yourBrain",
+            "fontSize": 82,
+            "fontColor": "#000000",
+            "fontFamily": "Arial, sans-serif"
+          },
+          "line2": {
+            "i18nKey": "age",
+            "fontSize": 160,
+            "fontColor": "#000000",
+            "fontFamily": "Arial, sans-serif"
+          },
+          "age": {
+            "value": 66,
+            "fontSize": 240,
+            "fontColor": "#000000",
+            "fontFamily": "Arial, sans-serif",
+            "offsetY": 25
+          }
+        }
+      },
+      "installButton": {
+        "position": {
+          "x": 0.5,
+          "y": 0.92
+        },
+        "width": 450,
+        "height": 100,
+        "fontSize": 48,
+        "fontColor": "#000000",
+        "fontFamily": "Arial, sans-serif"
+      },
+      "installTextImage": {
+        "position": {
+          "x": 0.76,
+          "y": 0.07
+        },
+        "scale": 0
+      },
+      "installTextLabel": {
+        "offset": {
+          "x": 1,
+          "y": 0
+        },
+        "scale": 0.5,
+        "width": 200,
+        "height": 70,
+        "fontSize": 112,
+        "fontColor": "#000000",
+        "fontFamily": "\"Noto Sans SC\", \"PingFang SC\", sans-serif"
+      },
+      "crossMathImage": {
+        "position": {
+          "x": 0.37,
+          "y": 0.07
+        },
+        "scale": 0.8
+      }
+    },
+    "landscape": {
+      "title": {
+        "position": {
+          "x": 0.6,
+          "y": 0.84
+        },
+        "scale": 0.7
+      },
+      "subtitle": {
+        "brain": {
+          "position": {
+            "x": 0.5,
+            "y": 0.18
+          },
+          "scale": 1,
+          "fontSize": 70,
+          "fontColor": "#000000",
+          "fontFamily": "Arial, sans-serif"
+        },
+        "textGroup": {
+          "position": {
+            "x": 0.234375,
+            "y": 0.666667
+          },
+          "scale": 0,
+          "lineSpacing": 128,
+          "horizontalSpacing": 12,
+          "line1": {
+            "i18nKey": "yourBrain",
+            "fontSize": 64,
+            "fontColor": "#000000",
+            "fontFamily": "Arial, sans-serif"
+          },
+          "line2": {
+            "i18nKey": "age",
+            "fontSize": 96,
+            "fontColor": "#000000",
+            "fontFamily": "Arial, sans-serif"
+          },
+          "age": {
+            "value": 66,
+            "fontSize": 160,
+            "fontColor": "#000000",
+            "fontFamily": "Arial, sans-serif",
+            "offsetY": 25
+          }
+        }
+      },
+      "installButton": {
+        "position": {
+          "x": 0.5,
+          "y": 0.69
+        },
+        "scale": 1,
+        "width": 400,
+        "height": 90,
+        "fontSize": 48,
+        "fontColor": "#000000",
+        "fontFamily": "Arial, sans-serif"
+      },
+      "installTextImage": {
+        "position": {
+          "x": 0.7,
+          "y": 0.16
+        },
+        "scale": 0
+      },
+      "installTextLabel": {
+        "offset": {
+          "x": 0,
+          "y": 0
+        },
+        "scale": 1,
+        "width": 200,
+        "height": 60,
+        "fontSize": 40,
+        "fontColor": "#000000",
+        "fontFamily": "\"Noto Sans SC\", \"PingFang SC\", sans-serif"
+      },
+      "crossMathImage": {
+        "position": {
+          "x": 0.68,
+          "y": 0.84
+        },
+        "scale": 0.6
+      }
+    }
+  },
+  "STYLE_CONFIG": {
+    "shared": {
+      "numberImageScales": {
+        "num-0": 0.8,
+        "num-1": 0.8,
+        "num-2": 0.8,
+        "num-3": 0.8,
+        "num-4": 0.8,
+        "num-5": 0.8,
+        "num-6": 0.8,
+        "num-7": 1,
+        "num-8": 1,
+        "num-9": 1,
+        "num-10": 1,
+        "num-11": 1,
+        "num-12": 1,
+        "num-13": 1,
+        "num-14": 1,
+        "num-15": 1,
+        "num-17": 1,
+        "num-20": 1.1,
+        "num-21": 1,
+        "num-22": 1,
+        "num-25": 1.1,
+        "num-26": 1,
+        "num-28": 1,
+        "num-30": 1,
+        "num-31": 1,
+        "num-34": 1.1,
+        "num-38": 1.1,
+        "op-divide": 1,
+        "op-equal": 1.3,
+        "op-minus": 1.3,
+        "op-multiply": 1.4,
+        "op-plus": 1.5
+      },
+      "blackNumberImageScales": {
+        "num-0": 0.8,
+        "num-1": 0.8,
+        "num-2": 0.8,
+        "num-3": 0.8,
+        "num-4": 0.8,
+        "num-5": 0.8,
+        "num-6": 0.8,
+        "num-7": 1,
+        "num-8": 1,
+        "num-9": 1,
+        "num-10": 1,
+        "num-11": 1,
+        "num-12": 1,
+        "num-13": 1,
+        "num-14": 1,
+        "num-15": 1,
+        "num-17": 1,
+        "num-20": 1.1,
+        "num-21": 1,
+        "num-22": 1,
+        "num-25": 1.1,
+        "num-26": 1,
+        "num-28": 1,
+        "num-30": 1,
+        "num-31": 1,
+        "num-34": 1.1,
+        "num-38": 1.1
+      }
+    },
+    "portrait": {
+      "cell": {
+        "size": 108,
+        "borderWidth": 1
+      },
+      "numberPool": {
+        "columns": 5,
+        "rows": 2,
+        "horizontalGap": 0.04074074074074074,
+        "verticalGap": 0.015625
+      }
+    },
+    "landscape": {
+      "cell": {
+        "size": 96,
+        "borderWidth": 1
+      },
+      "numberPool": {
+        "columns": 5,
+        "rows": 2,
+        "horizontalGap": 0.03,
+        "verticalGap": 0.04
+      }
+    }
+  },
+  "puzzle": {
+    "id": "level_1",
+    "difficulty": "medium",
+    "grid":  [
+      [10, 6, 3, "+", 0, "=", 35, 0],
+
+      ["+", "-", 0, "-", 5, "=", 4, "+"],
+
+      [5, 0, 18, "÷", 0, "=", 6, 10],
+
+      ["=", "=", 5, "×", 0, "=", 20, "="],
+
+      [0, 4, 2, 0, 28, 7, 0, 16],
+
+      [0, 7, "+", "-", "÷", "×", "×", 4],
+
+      ["×", "+", 0, 4, 0, 3, 3, "×"],
+
+      [2, 0, "=", "=", "=", "=", "=", 0],
+
+      ["=", "=", 4, 2, 4, 0, 36, "="],
+
+      [16, 24, 1, "+", 9, "=", 0, 36]
+  ],
+    "availableNumbers": [
+      6,15,4,6,9,2,3,32,10,12,17,9,2,7,8,21
+    ],
+    "hintEmptyCellOrders": null,
+    "solution": [
+      [10, 6, 3, "+", 32, "=", 35, 6],
+
+      ["+", "-", 9, "-", 5, "=", 4, "+"],
+
+      [5, 2, 18, "÷", 3, "=", 6, 10],
+
+      ["=", "=", 5, "×", 4, "=", 20, "="],
+
+      [15, 4, 2, 6, 28, 7, 12, 16],
+
+      [8, 7, "+", "-", "÷", "×", "×", 4],
+
+      ["×", "+", 2, 4, 7, 3, 3, "×"],
+
+      [2, 17, "=", "=", "=", "=", "=", 9],
+
+      ["=", "=", 4, 2, 4, 21, 36, "="],
+
+      [16, 24, 1, "+", 9, "=", 10, 36]
+  ]
+  },
+  "levels": {},
+  "__ranges__": {
+    "firstErrorAgeStep": {
+      "min": 0,
+      "max": 1
+    },
+    "nextErrorAgeStep": {
+      "min": 0,
+      "max": 1
+    },
+    "correctStep": {
+      "min": 0,
+      "max": 1
+    },
+    "showProductAfterCount": {
+      "min": 0,
+      "max": 1
+    },
+    "tutorialIdleDelay": {
+      "min": 0,
+      "max": 1
+    },
+    "tutorialMaxCount": {
+      "min": 0,
+      "max": 1
+    },
+    "tutorialFingerScale": {
+      "min": 0,
+      "max": 1
+    },
+    "tutorialPointerScale.portrait": {
+      "min": 0,
+      "max": 1
+    },
+    "tutorialPointerScale.landscape": {
+      "min": 0,
+      "max": 1
+    },
+    "tutorialFingerPivotOffset.x": {
+      "min": -0.5,
+      "max": 0.5
+    },
+    "tutorialFingerPivotOffset.y": {
+      "min": -0.5,
+      "max": 0.5
+    },
+    "tutorialTargetOffsets.portrait.board.x": {
+      "min": -500,
+      "max": 500
+    },
+    "tutorialTargetOffsets.portrait.board.y": {
+      "min": -500,
+      "max": 500
+    },
+    "tutorialTargetOffsets.portrait.numberPool.x": {
+      "min": -500,
+      "max": 500
+    },
+    "tutorialTargetOffsets.portrait.numberPool.y": {
+      "min": -500,
+      "max": 500
+    },
+    "tutorialTargetOffsets.landscape.board.x": {
+      "min": -500,
+      "max": 500
+    },
+    "tutorialTargetOffsets.landscape.board.y": {
+      "min": -500,
+      "max": 500
+    },
+    "tutorialTargetOffsets.landscape.numberPool.x": {
+      "min": -500,
+      "max": 500
+    },
+    "tutorialTargetOffsets.landscape.numberPool.y": {
+      "min": -500,
+      "max": 500
+    },
+    "tutorialFingerShadowOffset.x": {
+      "min": -500,
+      "max": 500
+    },
+    "tutorialFingerShadowOffset.y": {
+      "min": -500,
+      "max": 500
+    },
+    "tutorialFingerRotationDeg.rest": {
+      "min": 0,
+      "max": 90
+    },
+    "tutorialFingerRotationDeg.peak": {
+      "min": 0,
+      "max": 90
+    },
+    "showFpsLabel": {
+      "min": 0,
+      "max": 1
+    },
+    "playGameIntroAnimation": {
+      "min": 0,
+      "max": 1
+    },
+    "playNumberPoolIntro": {
+      "min": 0,
+      "max": 1
+    },
+    "ORIENTATION_CONFIG.portrait.board.position.x": {
+      "min": 0,
+      "max": 1
+    },
+    "ORIENTATION_CONFIG.portrait.board.position.y": {
+      "min": 0,
+      "max": 1
+    },
+    "ORIENTATION_CONFIG.portrait.board.scale": {
+      "min": 0,
+      "max": 1
+    },
+    "ORIENTATION_CONFIG.portrait.numberPool.position.x": {
+      "min": 0,
+      "max": 1
+    },
+    "ORIENTATION_CONFIG.portrait.numberPool.position.y": {
+      "min": 0,
+      "max": 1
+    },
+    "ORIENTATION_CONFIG.portrait.numberPool.scale": {
+      "min": 0,
+      "max": 1
+    },
+    "ORIENTATION_CONFIG.landscape.board.position.x": {
+      "min": 0,
+      "max": 1
+    },
+    "ORIENTATION_CONFIG.landscape.board.position.y": {
+      "min": 0,
+      "max": 1
+    },
+    "ORIENTATION_CONFIG.landscape.board.scale": {
+      "min": 0,
+      "max": 1
+    },
+    "ORIENTATION_CONFIG.landscape.numberPool.position.x": {
+      "min": 0,
+      "max": 1
+    },
+    "ORIENTATION_CONFIG.landscape.numberPool.position.y": {
+      "min": 0,
+      "max": 1
+    },
+    "ORIENTATION_CONFIG.landscape.numberPool.scale": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.portrait.cell.size": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.portrait.cell.borderWidth": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.portrait.numberPool.columns": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.portrait.numberPool.rows": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.portrait.numberPool.horizontalGap": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.portrait.numberPool.verticalGap": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.landscape.cell.size": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.landscape.cell.borderWidth": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.landscape.numberPool.columns": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.landscape.numberPool.rows": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.landscape.numberPool.horizontalGap": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.landscape.numberPool.verticalGap": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.availableNumbers.0": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.availableNumbers.1": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.availableNumbers.2": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.availableNumbers.3": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.availableNumbers.4": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.availableNumbers.5": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.availableNumbers.6": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.availableNumbers.7": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.availableNumbers.8": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.availableNumbers.9": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.availableNumbers.10": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.availableNumbers.11": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.availableNumbers.12": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.availableNumbers.13": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.0.0": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.0.2": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.0.4": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.0.6": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.0.10": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.2.0": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.2.2": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.2.4": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.2.6": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.2.8": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.2.10": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.4.0": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.4.2": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.4.4": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.4.6": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.4.8": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.4.10": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.6.4": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.6.6": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.6.8": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.8.0": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.8.2": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.8.4": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.8.6": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.8.8": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.8.10": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.0.0": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.0.2": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.0.4": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.0.6": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.0.10": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.2.0": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.2.2": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.2.4": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.2.6": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.2.8": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.2.10": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.4.0": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.4.2": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.4.4": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.4.6": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.4.8": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.4.10": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.6.4": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.6.6": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.6.8": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.8.0": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.8.2": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.8.4": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.8.6": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.8.8": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.8.10": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.title.position.x": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.title.position.y": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.subtitle.brain.position.x": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.subtitle.brain.position.y": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.subtitle.brain.fontSize": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.subtitle.textGroup.position.x": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.subtitle.textGroup.position.y": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.subtitle.textGroup.lineSpacing": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.subtitle.textGroup.horizontalSpacing": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.subtitle.textGroup.age.value": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.subtitle.textGroup.age.offsetY": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.installButton.position.x": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.installButton.position.y": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.installButton.width": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.installButton.height": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.installTextImage.position.x": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.installTextImage.position.y": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.installTextImage.scale": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.installTextLabel.offset.x": {
+      "min": -500,
+      "max": 500
+    },
+    "UI_CONFIG.portrait.installTextLabel.offset.y": {
+      "min": -500,
+      "max": 500
+    },
+    "UI_CONFIG.portrait.installTextLabel.scale": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.installTextLabel.width": {
+      "min": 0,
+      "max": 500
+    },
+    "UI_CONFIG.portrait.installTextLabel.height": {
+      "min": 0,
+      "max": 500
+    },
+    "UI_CONFIG.portrait.installTextLabel.fontSize": {
+      "min": 0,
+      "max": 200
+    },
+    "UI_CONFIG.landscape.title.position.x": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.title.position.y": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.subtitle.brain.position.x": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.subtitle.brain.position.y": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.subtitle.brain.fontSize": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.subtitle.textGroup.position.x": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.subtitle.textGroup.position.y": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.subtitle.textGroup.lineSpacing": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.subtitle.textGroup.horizontalSpacing": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.subtitle.textGroup.age.value": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.subtitle.textGroup.age.offsetY": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.installButton.position.x": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.installButton.position.y": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.installButton.width": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.installButton.height": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.installTextImage.position.x": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.installTextImage.position.y": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.installTextImage.scale": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.installTextLabel.offset.x": {
+      "min": -500,
+      "max": 500
+    },
+    "UI_CONFIG.landscape.installTextLabel.offset.y": {
+      "min": -500,
+      "max": 500
+    },
+    "UI_CONFIG.landscape.installTextLabel.scale": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.installTextLabel.width": {
+      "min": 0,
+      "max": 500
+    },
+    "UI_CONFIG.landscape.installTextLabel.height": {
+      "min": 0,
+      "max": 500
+    },
+    "UI_CONFIG.landscape.installTextLabel.fontSize": {
+      "min": 0,
+      "max": 200
+    },
+    "UI_CONFIG.portrait.subtitle.textGroup.line1.fontSize": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.subtitle.textGroup.line2.fontSize": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.subtitle.textGroup.age.fontSize": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.installButton.fontSize": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.subtitle.textGroup.line1.fontSize": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.subtitle.textGroup.line2.fontSize": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.subtitle.textGroup.age.fontSize": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.installButton.fontSize": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.title.scale": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.subtitle.brain.scale": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.subtitle.textGroup.scale": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.title.scale": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.subtitle.brain.scale": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.subtitle.textGroup.scale": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.installButton.scale": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.0.8": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.6.0": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.grid.6.2": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-0": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-1": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-2": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-3": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-4": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-5": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-6": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-7": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-8": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-9": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-10": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-11": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-12": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-13": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-14": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-15": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-17": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-20": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-21": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-22": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-25": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-26": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-28": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-30": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-31": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-34": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.num-38": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.op-divide": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.op-equal": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.op-minus": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.op-multiply": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.numberImageScales.op-plus": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.crossMathImage.position.x": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.crossMathImage.position.y": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.portrait.crossMathImage.scale": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.crossMathImage.position.x": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.crossMathImage.position.y": {
+      "min": 0,
+      "max": 1
+    },
+    "UI_CONFIG.landscape.crossMathImage.scale": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.0.8": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.6.0": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.solution.6.2": {
+      "min": 0,
+      "max": 1
+    },
+    "GROUP_CONTAINER_CONFIG.portrait.group1.x": {
+      "min": 0,
+      "max": 1
+    },
+    "GROUP_CONTAINER_CONFIG.portrait.group1.y": {
+      "min": 0,
+      "max": 1
+    },
+    "GROUP_CONTAINER_CONFIG.portrait.group2.x": {
+      "min": 0,
+      "max": 1
+    },
+    "GROUP_CONTAINER_CONFIG.portrait.group2.y": {
+      "min": 0,
+      "max": 1
+    },
+    "GROUP_CONTAINER_CONFIG.landscape.group1.x": {
+      "min": 0,
+      "max": 1
+    },
+    "GROUP_CONTAINER_CONFIG.landscape.group1.y": {
+      "min": 0,
+      "max": 1
+    },
+    "GROUP_CONTAINER_CONFIG.landscape.group2.x": {
+      "min": 0,
+      "max": 1
+    },
+    "GROUP_CONTAINER_CONFIG.landscape.group2.y": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-0": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-1": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-2": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-3": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-4": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-5": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-6": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-7": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-8": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-9": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-10": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-11": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-12": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-13": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-14": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-15": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-17": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-20": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-21": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-22": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-25": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-26": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-28": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-30": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-31": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-34": {
+      "min": 0,
+      "max": 1
+    },
+    "STYLE_CONFIG.shared.blackNumberImageScales.num-38": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.hintEmptyCellOrders.0.0.0": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.hintEmptyCellOrders.0.0.1": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.hintEmptyCellOrders.0.1.0": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.hintEmptyCellOrders.0.1.1": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.hintEmptyCellOrders.0.2.0": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.hintEmptyCellOrders.0.2.1": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.hintEmptyCellOrders.0.3.0": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.hintEmptyCellOrders.0.3.1": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.hintEmptyCellOrders.1.0.0": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.hintEmptyCellOrders.1.0.1": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.hintEmptyCellOrders.1.1.0": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.hintEmptyCellOrders.1.1.1": {
+      "min": 0,
+      "max": 1
+    },
+    "numberFlightAnim.correctFlightMs": {
+      "min": 0,
+      "max": 1
+    },
+    "numberFlightAnim.wrongApproachMs": {
+      "min": 0,
+      "max": 1
+    },
+    "numberFlightAnim.wrongImpactMs": {
+      "min": 0,
+      "max": 1
+    },
+    "numberFlightAnim.wrongReturnMs": {
+      "min": 0,
+      "max": 1
+    },
+    "numberFlightAnim.wrongRedFlashDelayMs": {
+      "min": 0,
+      "max": 1
+    },
+    "numberFlightAnim.wrongRedFlashRepeat": {
+      "min": 0,
+      "max": 1
+    },
+    "numberFlightAnim.wrongShakeDurationMs": {
+      "min": 0,
+      "max": 1
+    },
+    "numberFlightAnim.wrongShakeInitialAmplitudeDeg": {
+      "min": 0,
+      "max": 1
+    },
+    "numberFlightAnim.wrongShakeDamping": {
+      "min": 0,
+      "max": 1
+    },
+    "numberFlightAnim.wrongShakeBaseFrequencyHz": {
+      "min": 0,
+      "max": 1
+    },
+    "numberFlightAnim.wrongShakeMaxFrequencyHz": {
+      "min": 0,
+      "max": 1
+    },
+    "numberFlightAnim.wrongShadowBumpMs": {
+      "min": 0,
+      "max": 1
+    },
+    "numberFlightAnim.wrongShadowAlignMs": {
+      "min": 0,
+      "max": 1
+    },
+    "numberFlightAnim.wrongCompleteDelayMs": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.hintEmptyCellOrders.1.2.0": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.hintEmptyCellOrders.1.2.1": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.hintEmptyCellOrders.2.0.0": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.hintEmptyCellOrders.2.0.1": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.hintEmptyCellOrders.2.1.0": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.hintEmptyCellOrders.2.1.1": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.hintEmptyCellOrders.2.2.0": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.hintEmptyCellOrders.2.2.1": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.hintEmptyCellOrders.3.0": {
+      "min": 0,
+      "max": 1
+    },
+    "puzzle.hintEmptyCellOrders.3.1": {
+      "min": 0,
+      "max": 1
+    }
+  }
+}

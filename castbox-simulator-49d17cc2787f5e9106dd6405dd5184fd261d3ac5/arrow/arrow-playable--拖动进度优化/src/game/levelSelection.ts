@@ -1,0 +1,62 @@
+import { EventBus } from './EventBus';
+
+/** arrow 无难度概念，选关 1/2/3 对应 levelId 1/2/3 */
+let persistentSelectedLevelId = 1;
+let initialLevelFromURL: number | null = null;
+let userHasSelectedFromUI = false;
+
+/** 支持 ?level=1 / ?level=1,2,3 -> 取第一个有效 levelId */
+function resolveLevelFromParam(rawValue: string | null): number | null {
+  if (!rawValue || typeof window === 'undefined') return null;
+  const normalized = rawValue.trim().toLowerCase();
+  if (!normalized) return null;
+  const first = normalized.split(',')[0]?.trim();
+  if (!first) return null;
+  const num = Number(first);
+  if (Number.isInteger(num) && num >= 1 && num <= 3) {
+    return num;
+  }
+  return null;
+}
+
+if (typeof window !== 'undefined') {
+  const params = new URLSearchParams(window.location.search);
+  const levelParam = params.get('level') ?? params.get('downloadlevel');
+  const resolved = resolveLevelFromParam(levelParam);
+  const hasDownloadLevel = params.get('downloadlevel') != null;
+
+  // control=1 或 cv=1 时：无 downloadlevel 则显示选关；有 downloadlevel 则直接进入该关卡并自动截图
+  if (params.get('control') === '1' || params.get('cv') === '1') {
+    if (resolved !== null) persistentSelectedLevelId = resolved;
+    if (hasDownloadLevel && resolved !== null) {
+      initialLevelFromURL = 1; // 跳过选关，直接进入游戏
+    }
+    // 无 downloadlevel 时 initialLevelFromURL 保持 null，显示选关
+  } else {
+    if (resolved !== null) {
+      persistentSelectedLevelId = resolved;
+      initialLevelFromURL = 1;
+    }
+  }
+}
+
+export function getInitialLevelFromURL(): number | null {
+  return initialLevelFromURL;
+}
+
+export function getPersistentSelectedLevel(): number {
+  return persistentSelectedLevelId;
+}
+
+/** 传入 levelId 1/2/3 */
+export function setPersistentSelectedLevel(levelId: number) {
+  persistentSelectedLevelId = levelId;
+  userHasSelectedFromUI = true;
+  EventBus.emit('level-selected', levelId);
+  EventBus.emit('game-visible'); // 用户选关后游戏可见，用于引导手指计时起点
+}
+
+/** 是否已有可用关卡（来自 URL 或用户已点击选关） */
+export function isLevelSelectionReady(): boolean {
+  return initialLevelFromURL !== null || userHasSelectedFromUI;
+}

@@ -1,0 +1,100 @@
+{
+  "instructions": {
+    "gameplay": "stepLimit 控制允许的最大操作次数，超过后触发下载；downloadOnLimit 设置为 false 可只显示弹窗或自定义行为。",
+    "layout": "bottles 数组使用 color1-color4 标识液体，保持每个子数组为一个瓶子从上到下的颜色，空数组代表空瓶。puzzle 配置用于随机谜题生成：rows 为行数（默认3），cols 为列数（默认6），emptyBottles 为空瓶子数（默认3，放在最后）。",
+    "ui": {
+      "splashScreen": "控制游戏开始前的开屏动画显示，enabled 为 true 时显示开屏动画，为 false 时直接进入游戏。",
+      "stepLimitPopup": "控制达到步数限制时的弹窗显示，enabled 为 false 时不显示弹窗。",
+      "guide": "displayInterval 控制引导手指出现前的等待时间（毫秒），默认 5000（5秒）。玩家操作后，如果在此时间内没有新操作，将自动显示引导。",
+      "animation": "animation 配置倒水动画相关参数。pourPositionRight 和 pourPositionLeft 分别是向右和向左倾斜时各层的瓶口位置数组（圆弧的上方端点，非水柱对接端），数组索引0-3对应第1-4层（从底层开始）。使用相对坐标 (0-1)，(0,0) 为左上角，(1,1) 为右下角，(0.5,0.5) 为中心。向右倒水时配置的是圆弧右侧端点，向左倒水时配置的是圆弧左侧端点。"
+    }
+  },
+  "gameplay": {
+    "stepLimit": 15,
+    "downloadOnLimit": true
+  },
+  "ui": {
+    "splashScreen": {
+      "enabled": false
+    },
+    "stepLimitPopup": {
+      "enabled": false
+    },
+    "guide": {
+      "displayInterval": 5000
+    },
+    "animation": {
+      "pourPositionRight": [
+        {
+          "x": 1.15,
+          "y": 0
+        },
+        {
+          "x": 1.15,
+          "y": 0
+        },
+        {
+          "x": 1.15,
+          "y": 0
+        },
+        {
+          "x": 1.2,
+          "y": 0
+        }
+      ],
+      "pourPositionLeft": [
+        {
+          "x": -0.15,
+          "y": 0
+        },
+        {
+          "x": -0.15,
+          "y": 0
+        },
+        {
+          "x": -0.15,
+          "y": 0
+        },
+        {
+          "x": -0.2,
+          "y": 0
+        }
+      ]
+    }
+  },
+  "layout": {
+    "bottles": [
+      [
+        ["color1", "color1", "color1", "color3"],
+        ["color2", "color2", "color2", "color4"],
+        ["color3", "color3", "color3", "color1"],
+        ["color4", "color4", "color4", "color2"],
+        ["color1", "color1", "color2", "color2"],
+        ["color3", "color3", "color4", "color4"]
+      ],
+      [
+        ["color1", "color1", "color3", "color3"],
+        ["color2", "color2", "color4", "color4"],
+        ["color1", "color2", "color3", "color1"],
+        ["color1", "color2", "color3", "color4"],
+        ["color1", "color1", "color2", "color3"],
+        ["color2", "color2", "color3", "color3"]
+      ],
+      [
+        ["color1", "color1", "color1", "color2"],
+        ["color3", "color3", "color3", "color4"],
+        ["color2", "color2", "color4", "color4"],
+        [],
+        [],
+        []
+      ]
+    ],
+    "puzzle": {
+      "rows": 4,
+      "cols": 6,
+      "emptyBottles": 3,
+      "bottleScale": 1.0,
+      "rowGap": 0.037
+    }
+  }
+}

@@ -1,0 +1,4 @@
+1.each tile scale dotween
+2.layer location dotween 
+
+3.new layer offset

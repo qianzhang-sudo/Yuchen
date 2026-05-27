@@ -1,0 +1,2030 @@
+import Phaser, { Scene, GameObjects } from 'phaser';
+import {
+  CellData,
+  CellPosition,
+  CellState,
+  HighlightType,
+  SudokuGrid,
+  ScreenOrientation
+} from '../types/GameTypes';
+import { LayoutManager } from '../managers/LayoutManager';
+import { NumberState } from '../managers/AssetManager';
+import { NumberSprite } from './NumberSprite';
+import { COMPLETION_ANIMATION_CONFIG } from '../config/completion-animation-config';
+
+export interface BoardEvent {
+  type: 'cellClick' | 'cellHover' | 'boardReady';
+  data?: any;
+}
+
+export interface BoardConfig {
+  boardType: '3x3' | '9x9';
+  interactive: boolean;
+  showHighlights: boolean;
+  depth: number;
+  cellColors?: Partial<CellColorConfig>;
+}
+
+type LayoutBoardSpecs = ReturnType<LayoutManager['getBoardSpecs']>;
+
+interface LineStyle {
+  width: number;
+  color: number;
+  alpha: number;
+}
+
+interface BoardMetrics {
+  gridSize: number;
+  cellSize: { width: number; height: number };
+  cellSpacing: number;
+  clickableSize: { width: number; height: number };
+  hitPadding: { x: number; y: number };
+  interactionPadding: { width: number; height: number };
+  totalSize: { width: number; height: number };
+  lineStyles: {
+    border: LineStyle;
+    normal: LineStyle;
+    group: LineStyle;
+  };
+  subGridSize: number;
+}
+
+interface CellView {
+  container: GameObjects.Container;
+  background: GameObjects.Rectangle;
+  highlight: GameObjects.Rectangle;
+  numberSprite?: NumberSprite;
+}
+
+interface CellColorConfig {
+  // 空格背景颜色 - RGBA格式
+  empty: string;
+  // 预填数字背景颜色 - RGBA格式（使用完全透明）
+  preset: string;
+  // 正确填写背景颜色 - RGBA格式
+  correct: string;
+  // 错误填写背景颜色 - RGBA格式
+  error: string;
+}
+
+interface CellErrorAnimationOptions {
+  colorTransitionDuration: number;
+  scaleUpDuration: number;
+  scaleDownDuration: number;
+  fadeOutDuration: number;
+  scaleMultiplier: number;
+  shakeCycles: number;
+  shakeStepDuration: number;
+  shakeOffsetRatio: number;
+  shakeRotationDeg: number;
+  backgroundTintInDuration: number;
+  backgroundTintOutDuration: number;
+  backgroundHighlightAlpha: number;
+  scaleUpEase: string;
+  scaleDownEase: string;
+  fadeOutEase: string;
+}
+
+type TweenLike = Phaser.Tweens.Tween;
+
+interface CellErrorAnimationHandle {
+  tweens: TweenLike[];
+  timers: Phaser.Time.TimerEvent[];
+  resolve: (() => void) | null;
+  restore: () => void;
+  tempSprite?: NumberSprite | null;
+}
+
+const BOARD_BACKGROUND_COLOR = 0xe6edf7;
+
+const DEFAULT_CELL_COLOR_CONFIG: CellColorConfig = {
+  empty: "rgba(255, 255, 255, 0)",      // 白色，不透明
+  preset: "rgba(255, 255, 255, 0)",     // 白色，不透明（遮盖底层淡蓝色背景）
+  correct: "rgba(255, 255, 255, 0)",    // 白色，不透明
+  error: "rgba(255, 226, 232, 1)"       // 浅红色，不透明
+};
+
+const DEFAULT_CELL_ERROR_ANIMATION_CONFIG: CellErrorAnimationOptions = {
+  colorTransitionDuration: 100,
+  scaleUpDuration: 320,
+  scaleDownDuration: 280,
+  fadeOutDuration: 400,
+  scaleMultiplier: 1.5,
+  shakeCycles: 4,
+  shakeStepDuration: 80,
+  shakeOffsetRatio: 0.06,
+  shakeRotationDeg: 6,
+  backgroundTintInDuration: 260,
+  backgroundTintOutDuration: 340,
+  backgroundHighlightAlpha: 1,
+  scaleUpEase: 'Back.easeOut',
+  scaleDownEase: 'Back.easeIn',
+  fadeOutEase: 'Sine.easeInOut'
+};
+
+const NUMBER_STATE_BY_CELL_STATE: Record<CellState, NumberState> = {
+  [CellState.EMPTY]: NumberState.DEFAULT,
+  [CellState.PRESET]: NumberState.DEFAULT,
+  [CellState.CORRECT]: NumberState.CORRECT,
+  [CellState.ERROR]: NumberState.ERROR,
+  [CellState.SELECTED]: NumberState.SELECTED
+};
+
+const HIGHLIGHT_STYLE: Record<HighlightType, { color: number; alpha: number }> = {
+  [HighlightType.SELECTED]: { color: 0xc1d2ff, alpha: 1.0 },
+  [HighlightType.RELATED]: { color: 0xeeeff4, alpha: 1.0 },
+  [HighlightType.SAME_NUMBER]: { color: 0xc6cbe1, alpha: 1.0 },
+  [HighlightType.ERROR]: { color: 0xffc6d4, alpha: 0.75 }
+};
+
+const DEFAULT_LINE_STYLE: { border: LineStyle; normal: LineStyle; group: LineStyle } = {
+  border: { width: 4, color: 0x7282a6, alpha: 1 },
+  normal: { width: 1, color: 0x9aa6c2, alpha: 1 },
+  group: { width: 3, color: 0x7282a6, alpha: 1 }
+};
+
+const SUBGRID_UNIT = {
+  '3x3': 3,
+  '9x9': 3
+} as const;
+
+const CELL_VALUE_MIN = 1;
+const CELL_VALUE_MAX = 9;
+
+/**
+ * 统一变量的克隆，避免外部修改内部状态
+ */
+function cloneCellData(cell: CellData): CellData {
+  return {
+    position: { ...cell.position },
+    value: cell.value,
+    solution: cell.solution,
+    state: cell.state,
+    isPreset: cell.isPreset,
+    highlightType: cell.highlightType
+  };
+}
+
+export class SudokuBoard extends GameObjects.Container {
+  private readonly config: BoardConfig;
+  private readonly layoutManager: LayoutManager;
+
+  private metrics: BoardMetrics;
+  private cellColorConfig: CellColorConfig = { ...DEFAULT_CELL_COLOR_CONFIG };
+  private backgroundRect: GameObjects.Rectangle;
+  private gridGraphics: GameObjects.Graphics;
+  private cellsLayer: GameObjects.Container;
+
+  private cells: CellView[][] = [];
+  private gridData: CellData[][] = [];
+
+  private selectedCell: CellPosition | null = null;
+  private highlightedCells: Set<string> = new Set();
+  private highlightTweens: Map<string, Phaser.Tweens.Tween> = new Map();
+  private completedRows: Set<string> = new Set();
+  private completedCols: Set<string> = new Set();
+  private completedBoxes: Set<string> = new Set();
+  private eventListeners: Map<string, Function[]> = new Map();
+  private cellErrorAnimations: Map<string, CellErrorAnimationHandle> = new Map();
+  
+  // 动画合并去重机制
+  private pendingAnimations: Map<string, Set<'row' | 'column' | 'box'>> = new Map();
+  private animationMergeTimer: Phaser.Time.TimerEvent | null = null;
+  private cellOriginalStates: Map<string, {
+    highlightVisible: boolean;
+    highlightAlpha: number;
+    highlightColor: number;
+    backgroundColor: number;
+    scale: number;
+  }> = new Map();
+
+  constructor(scene: Scene, config: BoardConfig) {
+    super(scene, 0, 0);
+
+    this.config = config;
+    this.layoutManager = LayoutManager.getInstance();
+
+    this.metrics = this.computeMetrics();
+    this.cellColorConfig = {
+      ...DEFAULT_CELL_COLOR_CONFIG,
+      ...(config.cellColors || {})
+    };
+
+    this.backgroundRect = scene.add.rectangle(
+      0,
+      0,
+      this.metrics.totalSize.width,
+      this.metrics.totalSize.height,
+      BOARD_BACKGROUND_COLOR
+    )
+      .setOrigin(0, 0)
+      .setVisible(false); // 隐藏棋盘背景
+
+    this.gridGraphics = scene.add.graphics({ x: 0, y: 0 });
+    this.cellsLayer = scene.add.container(0, 0);
+
+    // 渲染顺序：背景 -> 单元格 -> 网格线（确保网格线显示在最上层）
+    this.add([this.backgroundRect, this.cellsLayer, this.gridGraphics]);
+    this.setDepth(this.config.depth);
+    this.setSize(this.metrics.totalSize.width, this.metrics.totalSize.height);
+
+    this.initializeGridData();
+    this.buildCells();
+    this.redrawBoardBase();
+
+    scene.add.existing(this);
+    this.emitEvent('boardReady', { board: this });
+  }
+
+  public updateGrid(grid: SudokuGrid, solution?: SudokuGrid): void {
+    const size = Math.min(grid.length, this.gridData.length);
+
+    for (let row = 0; row < size; row++) {
+      const rowLength = Math.min(grid[row]?.length ?? 0, this.gridData[row].length);
+      for (let col = 0; col < rowLength; col++) {
+        const cell = this.gridData[row][col];
+        const value = grid[row][col] ?? 0;
+
+        cell.value = value;
+        if (solution && solution[row] && solution[row][col] !== undefined) {
+          cell.solution = solution[row][col];
+        }
+
+        if (cell.isPreset) {
+          cell.state = value === 0 ? CellState.EMPTY : CellState.PRESET;
+        } else if (value === 0) {
+          cell.state = CellState.EMPTY;
+        } else if (cell.solution && value !== 0 && value !== cell.solution) {
+          cell.state = CellState.ERROR;
+        } else {
+          cell.state = CellState.CORRECT;
+        }
+
+        this.updateCellVisual(row, col);
+      }
+    }
+
+    this.recalculateCompletionStates();
+
+    if (this.config.showHighlights && this.selectedCell) {
+      this.updateHighlights();
+    }
+  }
+
+  public setPresetNumbers(presetGrid: SudokuGrid): void {
+    const size = Math.min(presetGrid.length, this.gridData.length);
+
+    for (let row = 0; row < size; row++) {
+      const rowLength = Math.min(presetGrid[row]?.length ?? 0, this.gridData[row].length);
+      for (let col = 0; col < rowLength; col++) {
+        const value = presetGrid[row][col] ?? 0;
+        const cell = this.gridData[row][col];
+
+        cell.value = value;
+        cell.isPreset = value !== 0;
+        cell.state = value !== 0 ? CellState.PRESET : CellState.EMPTY;
+        cell.solution = cell.solution || value;
+
+        this.updateCellVisual(row, col);
+      }
+    }
+
+    this.recalculateCompletionStates();
+
+    if (this.config.showHighlights && this.selectedCell) {
+      this.updateHighlights();
+    }
+  }
+
+  public setSolutionGrid(solutionGrid: SudokuGrid): void {
+    const size = Math.min(solutionGrid.length, this.gridData.length);
+
+    for (let row = 0; row < size; row++) {
+      const rowLength = Math.min(solutionGrid[row]?.length ?? 0, this.gridData[row].length);
+      for (let col = 0; col < rowLength; col++) {
+        const cell = this.gridData[row][col];
+        const solutionValue = solutionGrid[row][col] ?? 0;
+        cell.solution = solutionValue;
+      }
+    }
+
+    this.recalculateCompletionStates();
+  }
+
+  public fillNumber(
+    row: number,
+    col: number,
+    value: number,
+    isCorrect: boolean,
+    options?: { animate?: boolean }
+  ): void {
+    const cell = this.gridData[row]?.[col];
+    if (!cell || cell.isPreset) {
+      return;
+    }
+
+    cell.value = value;
+    cell.state = value === 0 ? CellState.EMPTY : (isCorrect ? CellState.CORRECT : CellState.ERROR);
+    this.updateCellVisual(row, col, options?.animate === true);
+
+    if (this.config.showHighlights && this.selectedCell) {
+      this.updateHighlights();
+    }
+
+    // 缓存单元格的原始状态（用于动画恢复）
+    this.cacheCellOriginalState(row, col);
+
+    this.handleCompletionState(row, col);
+  }
+
+  /**
+   * 缓存单元格的原始状态
+   */
+  private cacheCellOriginalState(row: number, col: number): void {
+    const cellView = this.cells[row]?.[col];
+    if (!cellView) {
+      return;
+    }
+
+    const key = `${row}-${col}`;
+    this.cellOriginalStates.set(key, {
+      highlightVisible: cellView.highlight.visible,
+      highlightAlpha: cellView.highlight.alpha,
+      highlightColor: cellView.highlight.fillColor,
+      backgroundColor: cellView.background.fillColor,
+      scale: cellView.numberSprite ? cellView.numberSprite.scale : 1
+    });
+  }
+
+  public playCellErrorAnimation(
+    row: number,
+    col: number,
+    attemptedValue?: number,
+    options: Partial<CellErrorAnimationOptions> = {}
+  ): Promise<void> {
+    const cell = this.gridData[row]?.[col];
+    const view = this.cells[row]?.[col];
+
+    if (!cell || !view) {
+      return Promise.resolve();
+    }
+
+    const config: CellErrorAnimationOptions = {
+      ...DEFAULT_CELL_ERROR_ANIMATION_CONFIG,
+      ...options
+    };
+
+    const animationKey = this.getCellAnimationKey(row, col);
+    const attemptedNumberValid =
+      attemptedValue !== undefined &&
+      attemptedValue >= CELL_VALUE_MIN &&
+      attemptedValue <= CELL_VALUE_MAX;
+
+    this.cancelCellErrorAnimation(row, col);
+
+    return new Promise(resolve => {
+      const tweens: TweenLike[] = [];
+      const timers: Phaser.Time.TimerEvent[] = [];
+      let finished = false;
+
+      let sprite = view.numberSprite ?? null;
+      let tempSprite: NumberSprite | null = null;
+
+      if (!sprite && attemptedNumberValid) {
+        tempSprite = new NumberSprite(
+          this.scene,
+          this.metrics.cellSize.width / 2,
+          this.metrics.cellSize.height / 2,
+          {
+            number: attemptedValue!,
+            initialState: NumberState.DEFAULT,
+            interactive: false,
+            depth: this.config.depth + 6
+          }
+        );
+        tempSprite.setAlpha(0);
+        view.container.add(tempSprite);
+        this.fitNumberSpriteToCell(view, tempSprite);
+        sprite = tempSprite;
+      }
+
+      if (!sprite) {
+        resolve();
+        return;
+      }
+
+      const originalDepth = sprite.depth ?? 0;
+      const originalX = sprite.x;
+      const originalY = sprite.y;
+      const baseScaleX = sprite.scaleX || 1;
+      const baseScaleY = sprite.scaleY || 1;
+      const targetScaleX = baseScaleX * config.scaleMultiplier;
+      const targetScaleY = baseScaleY * config.scaleMultiplier;
+      const amplitude = this.metrics.cellSize.width * config.shakeOffsetRatio;
+      const rotationAmplitude = Phaser.Math.DEG_TO_RAD * config.shakeRotationDeg;
+      const background = view.background;
+      const originalBackgroundColor = background.fillColor;
+      const originalBackgroundAlpha = background.fillAlpha;
+      const targetBackgroundColor = 0xff6276;
+      const startColor = Phaser.Display.Color.IntegerToColor(originalBackgroundColor);
+      const endColor = Phaser.Display.Color.IntegerToColor(targetBackgroundColor);
+      const highlightAlpha = Phaser.Math.Clamp(config.backgroundHighlightAlpha, 0, 1);
+
+      const stopAll = (): void => {
+        this.stopTweenCollection(tweens);
+        this.cancelTimers(timers);
+      };
+
+      const restoreVisual = (): void => {
+        if (sprite && !(sprite as any).destroyed) {
+          sprite.setDepth(originalDepth);
+          sprite.setRotation(0);
+        }
+        this.resetCellVisualAfterError(row, col, tempSprite);
+      };
+
+      const handle: CellErrorAnimationHandle = {
+        tweens,
+        timers,
+        resolve,
+        tempSprite,
+        restore: () => {
+          finished = true;
+          stopAll();
+          restoreVisual();
+        }
+      };
+
+      this.cellErrorAnimations.set(animationKey, handle);
+
+      sprite.setNumberStateSimple(NumberState.ERROR);
+      sprite.setAlpha(1);
+      sprite.setPosition(originalX, originalY);
+      sprite.setScale(baseScaleX, baseScaleY);
+      sprite.setRotation(0);
+      sprite.setDepth(this.config.depth + 50);
+
+      if (this.cellsLayer?.bringToTop) {
+        this.cellsLayer.bringToTop(view.container);
+      }
+
+      const cleanup = (): void => {
+        if (finished) {
+          return;
+        }
+        finished = true;
+        stopAll();
+
+        const restoreTimer = this.scene.time.delayedCall(
+          Math.max(60, Math.min(140, config.fadeOutDuration * 0.3)),
+          () => {
+            restoreVisual();
+            this.cellErrorAnimations.delete(animationKey);
+            resolve();
+          }
+        );
+        timers.push(restoreTimer);
+      };
+
+      const startScaleDown = (): void => {
+        if (finished) {
+          return;
+        }
+        const tween = this.scene.tweens.add({
+          targets: sprite,
+          scaleX: baseScaleX,
+          scaleY: baseScaleY,
+          duration: config.scaleDownDuration,
+          ease: config.scaleDownEase,
+          onComplete: () => {
+            if (finished) {
+              return;
+            }
+            const fadeTween = this.scene.tweens.add({
+              targets: sprite,
+              alpha: 0,
+              duration: config.fadeOutDuration,
+              ease: config.fadeOutEase,
+              onComplete: cleanup
+            });
+            tweens.push(fadeTween);
+          }
+        });
+        tweens.push(tween);
+      };
+
+      const startScaleUp = (): void => {
+        if (finished) {
+          return;
+        }
+        const tween = this.scene.tweens.add({
+          targets: sprite,
+          scaleX: targetScaleX,
+          scaleY: targetScaleY,
+          duration: config.scaleUpDuration,
+          ease: config.scaleUpEase,
+          onComplete: startScaleDown
+        });
+        tweens.push(tween);
+      };
+
+      const startSequenceTimer = this.scene.time.delayedCall(
+        config.colorTransitionDuration,
+        startScaleUp
+      );
+      timers.push(startSequenceTimer);
+
+      const shakeTween = this.scene.tweens.addCounter({
+        from: 0,
+        to: Math.PI * 2 * config.shakeCycles,
+        duration: Math.max(1, config.shakeStepDuration * config.shakeCycles * 2),
+        ease: 'Linear',
+        paused: true,
+        onUpdate: tween => {
+          const value = tween.getValue();
+          const offset = Math.sin(value);
+          sprite.x = originalX + offset * amplitude;
+          sprite.rotation = offset * rotationAmplitude;
+        },
+        onComplete: () => {
+          sprite.setPosition(originalX, originalY);
+          sprite.setRotation(0);
+        }
+      });
+      tweens.push(shakeTween);
+
+      const shakeStartTimer = this.scene.time.delayedCall(config.colorTransitionDuration, () => {
+        if (!finished) {
+          shakeTween.play(true);
+        }
+      });
+      timers.push(shakeStartTimer);
+
+      const tintInTween = this.scene.tweens.addCounter({
+        from: 0,
+        to: 100,
+        duration: config.backgroundTintInDuration,
+        ease: 'Sine.easeOut',
+        onUpdate: tween => {
+          const value = tween.getValue();
+          const colorValue = Phaser.Display.Color.Interpolate.ColorWithColor(startColor, endColor, 100, value);
+          const color = Phaser.Display.Color.GetColor(colorValue.r, colorValue.g, colorValue.b);
+          const alpha = Phaser.Math.Linear(originalBackgroundAlpha, highlightAlpha, value / 100);
+          background.setFillStyle(color, alpha);
+        }
+      });
+      tweens.push(tintInTween);
+
+      const tintOutDelay =
+        config.colorTransitionDuration + config.scaleUpDuration + config.scaleDownDuration;
+      const tintOutTimer = this.scene.time.delayedCall(tintOutDelay, () => {
+        if (finished) {
+          return;
+        }
+        const tintOutTween = this.scene.tweens.addCounter({
+          from: 100,
+          to: 0,
+          duration: config.backgroundTintOutDuration,
+          ease: 'Sine.easeIn',
+          onUpdate: tween => {
+            const value = tween.getValue();
+            const colorValue = Phaser.Display.Color.Interpolate.ColorWithColor(startColor, endColor, 100, value);
+            const color = Phaser.Display.Color.GetColor(colorValue.r, colorValue.g, colorValue.b);
+            const alpha = Phaser.Math.Linear(originalBackgroundAlpha, highlightAlpha, value / 100);
+            background.setFillStyle(color, alpha);
+          }
+        });
+        tweens.push(tintOutTween);
+      });
+      timers.push(tintOutTimer);
+    });
+  }
+
+  public getSelectedCell(): CellPosition | null {
+    return this.selectedCell ? { ...this.selectedCell } : null;
+  }
+
+  public setSelectedCell(position: CellPosition | null): void {
+    if (
+      this.selectedCell &&
+      (!position ||
+        this.selectedCell.row !== position.row ||
+        this.selectedCell.col !== position.col)
+    ) {
+      this.restoreNumberSpriteState(this.selectedCell.row, this.selectedCell.col);
+    }
+
+    this.selectedCell = position ? { ...position } : null;
+
+    if (this.selectedCell) {
+      this.applyNumberSpriteSelection(
+        this.selectedCell.row,
+        this.selectedCell.col
+      );
+    }
+
+    if (this.config.showHighlights) {
+      this.updateHighlights();
+    }
+  }
+
+  public setCellSelected(row: number, col: number, selected: boolean): void {
+    if (selected) {
+      this.setSelectedCell({ row, col });
+    } else if (
+      this.selectedCell &&
+      this.selectedCell.row === row &&
+      this.selectedCell.col === col
+    ) {
+      this.setSelectedCell(null);
+    }
+  }
+
+  public clearCellSelection(row: number, col: number): void {
+    if (
+      this.selectedCell &&
+      this.selectedCell.row === row &&
+      this.selectedCell.col === col
+    ) {
+      this.setSelectedCell(null);
+    }
+  }
+
+  public getCellSprite(row: number, col: number): NumberSprite | null {
+    return this.cells[row]?.[col]?.numberSprite ?? null;
+  }
+
+  public getCellWorldCenter(row: number, col: number): { x: number; y: number } | null {
+    if (!this.cells[row]?.[col]) {
+      return null;
+    }
+
+    const topLeft = this.calculateCellTopLeft(row, col);
+    return {
+      x: this.x + topLeft.x + this.metrics.cellSize.width / 2,
+      y: this.y + topLeft.y + this.metrics.cellSize.height / 2
+    };
+  }
+
+  private getCellAnimationKey(row: number, col: number): string {
+    return `${row}_${col}`;
+  }
+
+  private cancelCellErrorAnimation(row: number, col: number): void {
+    const key = this.getCellAnimationKey(row, col);
+    const handle = this.cellErrorAnimations.get(key);
+    if (!handle) {
+      return;
+    }
+
+    handle.restore();
+    const resolveFn = handle.resolve;
+    handle.resolve = null;
+    this.cellErrorAnimations.delete(key);
+    resolveFn?.();
+  }
+
+  private stopTweenCollection(collection: TweenLike[]): void {
+    for (const tween of collection) {
+      this.stopTweenLike(tween);
+    }
+    collection.length = 0;
+  }
+
+  private cancelTimers(timers: Phaser.Time.TimerEvent[]): void {
+    for (const timer of timers) {
+      if (timer) {
+        timer.remove(false);
+      }
+    }
+    timers.length = 0;
+  }
+
+  private stopTweenLike(tween?: TweenLike | null): void {
+    if (!tween) {
+      return;
+    }
+
+    if (typeof (tween as any).stop === 'function') {
+      (tween as any).stop();
+    }
+    if (typeof (tween as any).remove === 'function') {
+      (tween as any).remove();
+    } else if (typeof (tween as any).destroy === 'function') {
+      (tween as any).destroy();
+    }
+  }
+
+  private resetCellVisualAfterError(row: number, col: number, tempSprite?: NumberSprite | null): void {
+    const cell = this.gridData[row]?.[col];
+    const view = this.cells[row]?.[col];
+
+    if (!cell || !view) {
+      return;
+    }
+
+    if (tempSprite && !(tempSprite as any).destroyed) {
+      tempSprite.destroy();
+    }
+
+    this.updateCellBackground(row, col);
+
+    this.updateCellNumber(row, col);
+
+    const refreshedView = this.cells[row]?.[col];
+    if (refreshedView?.numberSprite) {
+      refreshedView.numberSprite.setAlpha(1);
+      refreshedView.numberSprite.setPosition(
+        this.metrics.cellSize.width / 2,
+        this.metrics.cellSize.height / 2
+      );
+      refreshedView.numberSprite.setRotation(0);
+    }
+  }
+
+  /**
+   * 获取指定单元格精灵的实际世界坐标（用于诊断）
+   * @param row 行索引
+   * @param col 列索引
+   * @returns 包含完整诊断信息的坐标对象，如果单元格不存在则返回null
+   */
+  public getCellSpritePosition(row: number, col: number): {
+    x: number;
+    y: number;
+    debug: {
+      containerX: number;
+      containerY: number;
+      localX: number;
+      localY: number;
+      cellWidth: number;
+      cellHeight: number;
+      boardX: number;
+      boardY: number;
+      cellsLayerX: number;
+      cellsLayerY: number;
+      calculationMethod: string;
+    }
+  } | null {
+    if (!this.cells[row]?.[col]) {
+      console.warn(`[SudokuBoard] getCellSpritePosition: 单元格 [${row}, ${col}] 不存在`);
+      return null;
+    }
+
+    const cellView = this.cells[row][col];
+    const topLeft = this.calculateCellTopLeft(row, col);
+    
+    // === 🔍 详细诊断日志 ===
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    // 计算世界坐标中心点
+    const worldX = this.x + topLeft.x + this.metrics.cellSize.width / 2;
+    const worldY = this.y + topLeft.y + this.metrics.cellSize.height / 2;
+    
+    
+    
+    
+    
+
+    return {
+      x: worldX,
+      y: worldY,
+      debug: {
+        containerX: cellView.container.x,
+        containerY: cellView.container.y,
+        localX: topLeft.x,
+        localY: topLeft.y,
+        cellWidth: this.metrics.cellSize.width,
+        cellHeight: this.metrics.cellSize.height,
+        boardX: this.x,
+        boardY: this.y,
+        cellsLayerX: this.cellsLayer.x,
+        cellsLayerY: this.cellsLayer.y,
+        calculationMethod: 'boardPos + localPos + halfCell'
+      }
+    };
+  }
+
+  public getCellAtWorldPoint(worldX: number, worldY: number): CellPosition | null {
+    const localX = worldX - this.x;
+    const localY = worldY - this.y;
+
+    if (localX < 0 || localY < 0) {
+      return null;
+    }
+
+    const cellSpanX = this.metrics.cellSize.width + this.metrics.cellSpacing;
+    const cellSpanY = this.metrics.cellSize.height + this.metrics.cellSpacing;
+
+    const col = Math.floor(localX / cellSpanX);
+    const row = Math.floor(localY / cellSpanY);
+
+    if (row < 0 || row >= this.metrics.gridSize || col < 0 || col >= this.metrics.gridSize) {
+      return null;
+    }
+
+    const offsetX = localX - col * cellSpanX;
+    const offsetY = localY - row * cellSpanY;
+
+    if (offsetX > this.metrics.cellSize.width || offsetY > this.metrics.cellSize.height) {
+      return null;
+    }
+
+    return { row, col };
+  }
+
+  public getCellData(row: number, col: number): CellData | null {
+    const cell = this.gridData[row]?.[col];
+    return cell ? cloneCellData(cell) : null;
+  }
+
+  public getGridData(): CellData[][] {
+    return this.gridData.map(row => row.map(cloneCellData));
+  }
+
+  public clearBoard(): void {
+    for (let row = 0; row < this.gridData.length; row++) {
+      for (let col = 0; col < this.gridData[row].length; col++) {
+        const cell = this.gridData[row][col];
+        cell.value = 0;
+        cell.state = CellState.EMPTY;
+        cell.isPreset = false;
+        this.updateCellVisual(row, col);
+      }
+    }
+
+    this.setSelectedCell(null);
+  }
+
+  public addEventListener(eventType: string, callback: Function): void {
+    if (!this.eventListeners.has(eventType)) {
+      this.eventListeners.set(eventType, []);
+    }
+    this.eventListeners.get(eventType)!.push(callback);
+  }
+
+  public removeEventListener(eventType: string, callback: Function): void {
+    const callbacks = this.eventListeners.get(eventType);
+    if (!callbacks) {
+      return;
+    }
+    const index = callbacks.indexOf(callback);
+    if (index >= 0) {
+      callbacks.splice(index, 1);
+    }
+  }
+
+  public updateLayout(orientation?: ScreenOrientation, animate: boolean = false): void {
+    if (orientation) {
+      this.layoutManager.setOrientation(orientation);
+    }
+
+    const newMetrics = this.computeMetrics();
+    this.metrics = newMetrics;
+
+    this.setSize(newMetrics.totalSize.width, newMetrics.totalSize.height);
+    this.backgroundRect.setSize(newMetrics.totalSize.width, newMetrics.totalSize.height);
+    this.backgroundRect.setFillStyle(BOARD_BACKGROUND_COLOR);
+
+    this.redrawBoardBase();
+    this.updateCellLayout(animate);
+
+    if (this.config.showHighlights && this.selectedCell) {
+      this.updateHighlights();
+    }
+  }
+
+  public refreshAllNumbers(): void {
+    for (let row = 0; row < this.gridData.length; row++) {
+      for (let col = 0; col < this.gridData[row].length; col++) {
+        this.updateCellVisual(row, col);
+      }
+    }
+  }
+
+  public getBoardType(): '3x3' | '9x9' {
+    return this.config.boardType;
+  }
+
+  public getCellHeight(): number {
+    return this.metrics.cellSize.height;
+  }
+
+  public getCellSize(): { width: number; height: number } {
+    return {
+      width: this.metrics.cellSize.width,
+      height: this.metrics.cellSize.height
+    };
+  }
+
+  public getCurrentGrid(): SudokuGrid {
+    return this.gridData.map(row => row.map(cell => cell.value));
+  }
+
+  public canFillCell(row: number, col: number): boolean {
+    const cell = this.gridData[row]?.[col];
+    return !!cell && !cell.isPreset;
+  }
+
+  public destroy(fromScene?: boolean): void {
+    this.eventListeners.clear();
+    this.highlightedCells.clear();
+
+    for (const row of this.cells) {
+      for (const cell of row) {
+        cell.container.removeAll(true);
+        cell.numberSprite?.destroy();
+      }
+    }
+
+    this.cellsLayer.destroy(true);
+    this.gridGraphics.destroy();
+    this.backgroundRect.destroy();
+
+    super.destroy(fromScene);
+  }
+
+  private computeMetrics(): BoardMetrics {
+    const specs: LayoutBoardSpecs = this.layoutManager.getBoardSpecs(this.config.boardType);
+    const gridSize = specs.gridSize ?? (this.config.boardType === '3x3' ? 3 : 9);
+
+    const cellSize = {
+      width: specs.cellSize?.width ?? (this.config.boardType === '3x3' ? 224 : 101),
+      height: specs.cellSize?.height ?? (this.config.boardType === '3x3' ? 222 : 100)
+    };
+
+    const cellSpacing = specs.cellSpacing ?? (this.config.boardType === '3x3' ? 4 : 2);
+
+    const padding = specs.interactionPadding ?? {
+      width: this.config.boardType === '3x3' ? 20 : 0,
+      height: this.config.boardType === '3x3' ? 20 : 0
+    };
+
+    const clickableSize = {
+      width: cellSize.width + padding.width,
+      height: cellSize.height + padding.height
+    };
+
+    const hitPadding = {
+      x: padding.width / 2,
+      y: padding.height / 2
+    };
+
+    const totalSize = {
+      width: gridSize * cellSize.width + (gridSize - 1) * cellSpacing,
+      height: gridSize * cellSize.height + (gridSize - 1) * cellSpacing
+    };
+
+    const lineStyles = {
+      border: { ...DEFAULT_LINE_STYLE.border },
+      normal: { ...DEFAULT_LINE_STYLE.normal },
+      group: { ...DEFAULT_LINE_STYLE.group }
+    };
+
+    // 先应用specs配置（如果存在）
+    if (specs.borderWidth) {
+      lineStyles.border.width = specs.borderWidth;
+    }
+
+    // 应用3x3棋盘的特殊样式（更粗的外边框和内部网格线）
+    if (this.config.boardType === '3x3') {
+      lineStyles.border = { width: 8, color: 0x000000, alpha: 1 };
+      lineStyles.normal = { width: 4, color: 0x9aa6c2, alpha: 1 };
+    }
+
+    // 最后应用9x9棋盘的特殊样式（确保不被覆盖）
+    if (this.config.boardType === '9x9') {
+      lineStyles.border = { width: 5, color: 0x000000, alpha: 1 };
+      lineStyles.group = { width: 5, color: 0x000000, alpha: 1 };
+    }
+
+    return {
+      gridSize,
+      cellSize,
+      cellSpacing,
+      clickableSize,
+      hitPadding,
+      interactionPadding: padding,
+      totalSize,
+      lineStyles,
+      subGridSize: SUBGRID_UNIT[this.config.boardType]
+    };
+  }
+
+  private initializeGridData(): void {
+    const { gridSize } = this.metrics;
+
+    this.resetCompletionTracking();
+
+    this.gridData = [];
+    for (let row = 0; row < gridSize; row++) {
+      const rowData: CellData[] = [];
+      for (let col = 0; col < gridSize; col++) {
+        rowData.push({
+          position: { row, col },
+          value: 0,
+          solution: 0,
+          state: CellState.EMPTY,
+          isPreset: false
+        });
+      }
+      this.gridData.push(rowData);
+    }
+  }
+
+  private buildCells(): void {
+    const { gridSize } = this.metrics;
+    this.cells = [];
+
+    for (let row = 0; row < gridSize; row++) {
+      const rowCells: CellView[] = [];
+      for (let col = 0; col < gridSize; col++) {
+        const cellView = this.createCellView(row, col);
+        rowCells.push(cellView);
+      }
+      this.cells.push(rowCells);
+    }
+  }
+
+  private createCellView(row: number, col: number): CellView {
+    const position = this.calculateCellTopLeft(row, col);
+    const container = this.scene.add.container(position.x, position.y);
+    container.setName(`cell-${row}-${col}`);
+
+    // 解析空格背景颜色的RGBA值
+    const { color: emptyColor, alpha: emptyAlpha } = this.parseRGBAColor(this.cellColorConfig.empty);
+    const background = this.scene.add.rectangle(
+      0,
+      0,
+      this.metrics.cellSize.width,
+      this.metrics.cellSize.height,
+      emptyColor
+    ).setOrigin(0, 0).setFillStyle(emptyColor, emptyAlpha);
+
+    const highlight = this.scene.add.rectangle(
+      0,
+      0,
+      this.metrics.cellSize.width,
+      this.metrics.cellSize.height,
+      HIGHLIGHT_STYLE[HighlightType.SELECTED].color
+    )
+      .setOrigin(0, 0)
+      .setAlpha(0)
+      .setVisible(false);
+
+    container.add([background, highlight]);
+    this.configureCellInteraction(container, row, col);
+
+    this.cellsLayer.add(container);
+
+    return {
+      container,
+      background,
+      highlight
+    };
+  }
+
+  private configureCellInteraction(container: GameObjects.Container, row: number, col: number): void {
+    // ❌ 移除setSize调用 - 它会导致hitArea坐标系统偏移，造成点击判定不准确
+    // container.setSize(this.metrics.cellSize.width, this.metrics.cellSize.height);
+    
+    // ✅ 只设置hitArea，不使用setSize - Container保持默认bounds行为，hitArea的(0,0)会正确对应Container的position
+    container.setInteractive(
+      new Phaser.Geom.Rectangle(0, 0, this.metrics.cellSize.width, this.metrics.cellSize.height),
+      Phaser.Geom.Rectangle.Contains
+    );
+
+    container.removeAllListeners();
+
+    container.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (!this.config.interactive) return;
+      
+      // 诊断日志已清理（曾用于调试点击判定问题）
+      
+      // 只发送事件，不直接设置选中状态
+      // 让 ClickInteractionManager 统一管理选中逻辑
+      this.emitCellEvent('cellClick', row, col, pointer);
+    });
+
+    container.on('pointerover', (pointer: Phaser.Input.Pointer) => {
+      if (!this.config.interactive) return;
+      this.emitCellEvent('cellHover', row, col, pointer, { isOver: true });
+    });
+
+    container.on('pointerout', (pointer: Phaser.Input.Pointer) => {
+      if (!this.config.interactive) return;
+      this.emitCellEvent('cellHover', row, col, pointer, { isOver: false });
+    });
+  }
+
+  private emitCellEvent(
+    type: 'cellClick' | 'cellHover',
+    row: number,
+    col: number,
+    pointer: Phaser.Input.Pointer,
+    extra: Record<string, unknown> = {}
+  ): void {
+    const cell = this.gridData[row]?.[col];
+    if (!cell) return;
+
+    const cellTopLeft = this.calculateCellTopLeft(row, col);
+    const center = {
+      x: this.x + cellTopLeft.x + this.metrics.cellSize.width / 2,
+      y: this.y + cellTopLeft.y + this.metrics.cellSize.height / 2
+    };
+
+    this.emitEvent(type, {
+      position: { row, col },
+      cellData: cloneCellData(cell),
+      worldPosition: center,
+      pointer,
+      ...extra
+    });
+  }
+
+  private applyNumberSpriteSelection(row: number, col: number): void {
+    const sprite = this.cells[row]?.[col]?.numberSprite;
+    if (!sprite) return;
+    sprite.setNumberStateSimple(NumberState.SELECTED);
+  }
+
+  private restoreNumberSpriteState(row: number, col: number): void {
+    const cell = this.gridData[row]?.[col];
+    const sprite = this.cells[row]?.[col]?.numberSprite;
+    if (!cell || !sprite) return;
+
+    const desiredState = cell.isPreset
+      ? NumberState.DEFAULT
+      : NUMBER_STATE_BY_CELL_STATE[cell.state];
+
+    sprite.setNumberStateSimple(desiredState);
+  }
+
+  private updateHighlights(): void {
+    this.clearHighlights();
+
+    if (!this.selectedCell) {
+      return;
+    }
+
+    const { row, col } = this.selectedCell;
+    const selectedCellData = this.gridData[row]?.[col];
+    
+    // 检查选中的格子是否有数字（预设或已填入）
+    const hasNumber = selectedCellData && selectedCellData.value > 0;
+    
+    if (hasNumber) {
+      // 如果点击的是有数字的格子，高亮所有相同数字的格子
+      this.highlightSameNumbers(selectedCellData.value);
+    } else {
+      // 如果点击的是空格，显示选中格子高亮和行列九宫格高亮
+      this.markHighlight(row, col, HighlightType.SELECTED);
+
+      if (this.config.boardType === '9x9') {
+        const { gridSize, subGridSize } = this.metrics;
+
+        for (let c = 0; c < gridSize; c++) {
+          if (c === col) continue;
+          this.markHighlight(row, c, HighlightType.RELATED);
+        }
+
+        for (let r = 0; r < gridSize; r++) {
+          if (r === row) continue;
+          this.markHighlight(r, col, HighlightType.RELATED);
+        }
+
+        const startRow = Math.floor(row / subGridSize) * subGridSize;
+        const startCol = Math.floor(col / subGridSize) * subGridSize;
+
+        for (let r = startRow; r < startRow + subGridSize; r++) {
+          for (let c = startCol; c < startCol + subGridSize; c++) {
+            if (r === row && c === col) continue;
+            this.markHighlight(r, c, HighlightType.RELATED);
+          }
+        }
+      }
+    }
+  }
+
+  private highlightSameNumbers(number: number): void {
+    // 只在9x9棋盘显示相同数字高亮
+    if (this.config.boardType !== '9x9') {
+      return;
+    }
+
+    const { gridSize } = this.metrics;
+    
+    for (let r = 0; r < gridSize; r++) {
+      for (let c = 0; c < gridSize; c++) {
+        const cell = this.gridData[r]?.[c];
+        if (cell && cell.value === number) {
+          this.markHighlight(r, c, HighlightType.SAME_NUMBER);
+        }
+      }
+    }
+  }
+
+  /**
+   * 公开方法：只高亮相同数字的格子背景，不修改数字样式
+   * 用于点击已有数字的格子时
+   */
+  public highlightSameNumbersOnly(number: number): void {
+    // 清除之前的高亮
+    this.clearHighlights();
+    
+    // 只高亮相同数字的格子，不设置selectedCell（避免修改数字样式）
+    this.highlightSameNumbers(number);
+  }
+
+  private markHighlight(row: number, col: number, type: HighlightType): void {
+    const cellView = this.cells[row]?.[col];
+    const style = HIGHLIGHT_STYLE[type];
+    if (!cellView || !style) {
+      return;
+    }
+
+    const key = `${row},${col}`;
+    this.stopHighlightTween(key);
+
+    
+    
+    
+    
+
+    cellView.highlight.setFillStyle(style.color, style.alpha);
+    cellView.highlight.setAlpha(0);
+    cellView.highlight.setVisible(true);
+
+    const tween = this.scene.tweens.add({
+      targets: cellView.highlight,
+      alpha: style.alpha,
+      duration: 180,
+      ease: 'Sine.easeOut',
+      onComplete: () => {
+        if (this.highlightTweens.get(key) === tween) {
+          this.highlightTweens.delete(key);
+        }
+      }
+    });
+
+    this.highlightTweens.set(key, tween);
+
+    this.highlightedCells.add(`${row},${col}`);
+  }
+
+  private clearHighlights(): void {
+    this.highlightTweens.forEach((tween) => {
+      tween.stop();
+    });
+    this.highlightTweens.clear();
+
+    for (const row of this.cells) {
+      for (const cell of row) {
+        cell.highlight.setVisible(false);
+        cell.highlight.setAlpha(0);
+      }
+    }
+    this.highlightedCells.clear();
+  }
+
+  private stopHighlightTween(key: string): void {
+    const tween = this.highlightTweens.get(key);
+    if (tween) {
+      tween.stop();
+      this.highlightTweens.delete(key);
+    }
+  }
+
+  private handleCompletionState(row: number, col: number): void {
+    if (this.config.boardType !== '9x9') {
+      return;
+    }
+
+    const rowCells = this.getRowCells(row);
+    this.updateCompletionGroup(
+      this.isGroupComplete(rowCells),
+      this.completedRows,
+      row.toString(),
+      rowCells,
+      'row'
+    );
+
+    const columnCells = this.getColumnCells(col);
+    this.updateCompletionGroup(
+      this.isGroupComplete(columnCells),
+      this.completedCols,
+      col.toString(),
+      columnCells,
+      'column'
+    );
+
+    const subgridCells = this.getSubgridCells(row, col);
+    const boxKey = this.getBoxKey(row, col);
+    this.updateCompletionGroup(
+      this.isGroupComplete(subgridCells),
+      this.completedBoxes,
+      boxKey,
+      subgridCells,
+      'box'
+    );
+  }
+
+  private updateCompletionGroup(
+    isComplete: boolean,
+    store: Set<string>,
+    key: string,
+    cells: CellPosition[],
+    type: 'row' | 'column' | 'box'
+  ): void {
+    const alreadyComplete = store.has(key);
+
+    if (isComplete) {
+      if (!alreadyComplete) {
+        store.add(key);
+        // 不直接播放动画，而是收集到待执行队列
+        this.scheduleCompletionAnimation(cells, type);
+      }
+    } else if (alreadyComplete) {
+      store.delete(key);
+    }
+  }
+
+  /**
+   * 安排完成动画（支持合并去重）
+   */
+  private scheduleCompletionAnimation(cells: CellPosition[], type: 'row' | 'column' | 'box'): void {
+    // 收集每个单元格的动画类型
+    cells.forEach(cell => {
+      const key = `${cell.row}-${cell.col}`;
+      if (!this.pendingAnimations.has(key)) {
+        this.pendingAnimations.set(key, new Set());
+      }
+      this.pendingAnimations.get(key)!.add(type);
+    });
+
+    // 清除之前的合并定时器
+    if (this.animationMergeTimer) {
+      this.animationMergeTimer.destroy();
+    }
+
+    // 设置新的合并定时器（50ms延迟收集所有触发）
+    this.animationMergeTimer = this.scene.time.delayedCall(50, () => {
+      this.executeMergedAnimations();
+      this.animationMergeTimer = null;
+    });
+  }
+
+  /**
+   * 执行合并后的动画（优先级：box > column > row）
+   */
+  private executeMergedAnimations(): void {
+    if (this.pendingAnimations.size === 0) {
+      return;
+    }
+
+    // 按优先级分组：box > column > row
+    const boxCells: CellPosition[] = [];
+    const columnCells: CellPosition[] = [];
+    const rowCells: CellPosition[] = [];
+
+    this.pendingAnimations.forEach((types, key) => {
+      const [row, col] = key.split('-').map(Number);
+      const cell = { row, col };
+
+      // 优先级：如果包含box，就只播放box动画
+      if (types.has('box')) {
+        boxCells.push(cell);
+      } else if (types.has('column')) {
+        columnCells.push(cell);
+      } else if (types.has('row')) {
+        rowCells.push(cell);
+      }
+    });
+
+    // 清空待执行队列
+    this.pendingAnimations.clear();
+
+    // 按优先级执行动画
+    if (boxCells.length > 0) {
+      this.playCompletionSequence(boxCells, 'box');
+    }
+    if (columnCells.length > 0) {
+      this.playCompletionSequence(columnCells, 'column');
+    }
+    if (rowCells.length > 0) {
+      this.playCompletionSequence(rowCells, 'row');
+    }
+  }
+
+  private isGroupComplete(cells: CellPosition[]): boolean {
+    if (cells.length === 0) {
+      return false;
+    }
+
+    for (const { row, col } of cells) {
+      const cell = this.gridData[row]?.[col];
+      if (!cell) {
+        return false;
+      }
+
+      if (cell.value === 0) {
+        return false;
+      }
+
+      if (cell.state === CellState.ERROR || cell.state === CellState.EMPTY) {
+        return false;
+      }
+
+      if (cell.solution && cell.solution !== 0 && cell.value !== cell.solution) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  private playCompletionSequence(cells: CellPosition[], type: 'row' | 'column' | 'box'): void {
+    let groups: CellPosition[][] = [];
+
+    switch (type) {
+      case 'row':
+        groups = cells
+          .slice()
+          .sort((a, b) => a.col - b.col)
+          .map(cell => [cell]);
+        break;
+      case 'column':
+        groups = cells
+          .slice()
+          .sort((a, b) => a.row - b.row)
+          .map(cell => [cell]);
+        break;
+      case 'box': {
+        const minRow = Math.min(...cells.map(cell => cell.row));
+        const minCol = Math.min(...cells.map(cell => cell.col));
+        const maxDiag = Math.max(...cells.map(cell => (cell.row - minRow) + (cell.col - minCol)));
+        groups = Array.from({ length: maxDiag + 1 }, () => []);
+        cells.forEach(cell => {
+          const diag = (cell.row - minRow) + (cell.col - minCol);
+          groups[diag].push(cell);
+        });
+        break;
+      }
+    }
+
+    // 实现加速延迟效果：前面慢，后面快
+    let currentDelay = COMPLETION_ANIMATION_CONFIG.sequence.stepDelay;
+    groups.forEach((group, index) => {
+      if (!group.length) {
+        return;
+      }
+      
+      const delay = index * currentDelay;
+      this.scene.time.delayedCall(delay, () => {
+        group.forEach(cell => this.flashCell(cell.row, cell.col));
+      });
+      
+      // 每次迭代后降低延迟，但不低于最小值
+      currentDelay = Math.max(
+        currentDelay * COMPLETION_ANIMATION_CONFIG.sequence.accelerationFactor,
+        COMPLETION_ANIMATION_CONFIG.sequence.minStepDelay
+      );
+    });
+  }
+
+  private flashCell(row: number, col: number): void {
+    const cellView = this.cells[row]?.[col];
+    if (!cellView) {
+      return;
+    }
+
+    const highlight = cellView.highlight;
+    const background = cellView.background;
+    const numberSprite = cellView.numberSprite;
+
+    // 从缓存获取原始状态（如果没有缓存则使用当前状态）
+    const key = `${row}-${col}`;
+    const cachedState = this.cellOriginalStates.get(key);
+    
+    const originalHighlightVisible = cachedState?.highlightVisible ?? highlight.visible;
+    const originalHighlightAlpha = cachedState?.highlightAlpha ?? highlight.alpha;
+    const originalHighlightColor = cachedState?.highlightColor ?? highlight.fillColor;
+    const originalBackgroundColor = cachedState?.backgroundColor ?? background.fillColor;
+    const originalScale = cachedState?.scale ?? (numberSprite ? numberSprite.scale : 1);
+
+    // 设置初始状态
+    highlight.setVisible(true);
+    highlight.setFillStyle(COMPLETION_ANIMATION_CONFIG.colors.start, COMPLETION_ANIMATION_CONFIG.colors.highlightAlpha);
+    highlight.setAlpha(0);
+
+    // 恢复函数 - 使用缓存的原始状态
+    const revertAll = () => {
+      highlight.setFillStyle(originalHighlightColor, 1);
+      highlight.setAlpha(originalHighlightAlpha);
+      highlight.setVisible(originalHighlightVisible);
+      background.setFillStyle(originalBackgroundColor);
+      if (numberSprite) {
+        numberSprite.setScale(originalScale);
+      }
+    };
+
+    // 创建颜色对象用于插值
+    const startColor = Phaser.Display.Color.IntegerToColor(COMPLETION_ANIMATION_CONFIG.colors.start);
+    const middleColor = Phaser.Display.Color.IntegerToColor(COMPLETION_ANIMATION_CONFIG.colors.middle);
+    const endColor = Phaser.Display.Color.IntegerToColor(COMPLETION_ANIMATION_CONFIG.colors.end);
+
+    const flashDuration = COMPLETION_ANIMATION_CONFIG.flash.duration;
+    const holdDuration = COMPLETION_ANIMATION_CONFIG.flash.holdDuration;
+    const fadeOutDuration = COMPLETION_ANIMATION_CONFIG.flash.fadeOutDuration;
+    const totalDuration = flashDuration + holdDuration + fadeOutDuration;
+
+    // 主闪烁动画 - 透明度
+    this.scene.tweens.add({
+      targets: highlight,
+      alpha: { from: 0, to: COMPLETION_ANIMATION_CONFIG.flash.peakAlpha },
+      duration: flashDuration,
+      ease: COMPLETION_ANIMATION_CONFIG.flash.ease,
+      hold: holdDuration,
+      yoyo: true,
+      yoyoEase: COMPLETION_ANIMATION_CONFIG.flash.yoyoEase,
+      onComplete: revertAll,
+      onStop: revertAll,
+      onUpdate: (tween) => {
+        const progress = tween.progress;
+        const totalProgress = progress * 2; // 因为有 yoyo，所以总进度是0-2
+        
+        // 颜色渐变：0-0.5 蓝色→金色，0.5-1.0 保持金色，1.0-2.0 金色→白色
+        if (totalProgress <= 1.0) {
+          // 前半段：蓝色 → 金色
+          const t = totalProgress;
+          const interpolated = Phaser.Display.Color.Interpolate.ColorWithColor(
+            startColor,
+            middleColor,
+            1,
+            t
+          );
+          const color = Phaser.Display.Color.GetColor(interpolated.r, interpolated.g, interpolated.b);
+          highlight.setFillStyle(color, 1);
+        } else {
+          // 后半段：金色 → 白色
+          const t = (totalProgress - 1.0);
+          const interpolated = Phaser.Display.Color.Interpolate.ColorWithColor(
+            middleColor,
+            endColor,
+            1,
+            t
+          );
+          const color = Phaser.Display.Color.GetColor(interpolated.r, interpolated.g, interpolated.b);
+          highlight.setFillStyle(color, 1);
+        }
+      }
+    });
+
+    // 缩放动画（如果有数字精灵）
+    if (numberSprite) {
+      this.scene.tweens.add({
+        targets: numberSprite,
+        scale: {
+          from: originalScale,
+          to: originalScale * COMPLETION_ANIMATION_CONFIG.scale.to
+        },
+        duration: COMPLETION_ANIMATION_CONFIG.scale.duration,
+        ease: COMPLETION_ANIMATION_CONFIG.scale.ease,
+        yoyo: true,
+        hold: holdDuration,
+        yoyoEase: COMPLETION_ANIMATION_CONFIG.flash.yoyoEase
+      });
+    }
+  }
+
+  private getCellsBounds(cells: CellPosition[]): { x: number; y: number; width: number; height: number } | null {
+    if (cells.length === 0) {
+      return null;
+    }
+
+    let minX = Number.POSITIVE_INFINITY;
+    let minY = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let maxY = Number.NEGATIVE_INFINITY;
+
+    const cellWidth = this.metrics.cellSize.width;
+    const cellHeight = this.metrics.cellSize.height;
+
+    for (const { row, col } of cells) {
+      const topLeft = this.calculateCellTopLeft(row, col);
+      minX = Math.min(minX, topLeft.x);
+      minY = Math.min(minY, topLeft.y);
+      maxX = Math.max(maxX, topLeft.x + cellWidth);
+      maxY = Math.max(maxY, topLeft.y + cellHeight);
+    }
+
+    if (!isFinite(minX) || !isFinite(minY) || !isFinite(maxX) || !isFinite(maxY)) {
+      return null;
+    }
+
+    return {
+      x: minX,
+      y: minY,
+      width: maxX - minX,
+      height: maxY - minY
+    };
+  }
+
+  private getRowCells(row: number): CellPosition[] {
+    const positions: CellPosition[] = [];
+    for (let col = 0; col < this.metrics.gridSize; col++) {
+      positions.push({ row, col });
+    }
+    return positions;
+  }
+
+  private getColumnCells(col: number): CellPosition[] {
+    const positions: CellPosition[] = [];
+    for (let row = 0; row < this.metrics.gridSize; row++) {
+      positions.push({ row, col });
+    }
+    return positions;
+  }
+
+  private getSubgridCells(row: number, col: number): CellPosition[] {
+    const { subGridSize } = this.metrics;
+    const startRow = Math.floor(row / subGridSize) * subGridSize;
+    const startCol = Math.floor(col / subGridSize) * subGridSize;
+    const positions: CellPosition[] = [];
+
+    for (let r = startRow; r < startRow + subGridSize; r++) {
+      for (let c = startCol; c < startCol + subGridSize; c++) {
+        positions.push({ row: r, col: c });
+      }
+    }
+
+    return positions;
+  }
+
+  private getBoxKey(row: number, col: number): string {
+    const { subGridSize } = this.metrics;
+    const boxRow = Math.floor(row / subGridSize);
+    const boxCol = Math.floor(col / subGridSize);
+    return `${boxRow}-${boxCol}`;
+  }
+
+  private resetCompletionTracking(): void {
+    this.completedRows.clear();
+    this.completedCols.clear();
+    this.completedBoxes.clear();
+  }
+
+  private recalculateCompletionStates(): void {
+    this.resetCompletionTracking();
+
+    if (this.config.boardType !== '9x9') {
+      return;
+    }
+
+    const { gridSize, subGridSize } = this.metrics;
+
+    for (let row = 0; row < gridSize; row++) {
+      if (this.isGroupComplete(this.getRowCells(row))) {
+        this.completedRows.add(row.toString());
+      }
+    }
+
+    for (let col = 0; col < gridSize; col++) {
+      if (this.isGroupComplete(this.getColumnCells(col))) {
+        this.completedCols.add(col.toString());
+      }
+    }
+
+    for (let row = 0; row < gridSize; row += subGridSize) {
+      for (let col = 0; col < gridSize; col += subGridSize) {
+        const key = this.getBoxKey(row, col);
+        if (this.isGroupComplete(this.getSubgridCells(row, col))) {
+          this.completedBoxes.add(key);
+        }
+      }
+    }
+  }
+
+  private updateCellVisual(row: number, col: number, animateNumber: boolean = false): void {
+    this.updateCellBackground(row, col);
+    this.updateCellNumber(row, col, animateNumber);
+  }
+
+  private updateCellBackground(row: number, col: number): void {
+    const cell = this.gridData[row]?.[col];
+    const view = this.cells[row]?.[col];
+
+    if (!cell || !view) return;
+
+    const rgbaColor = this.getBaseColorForCell(cell);
+    const { color, alpha } = this.parseRGBAColor(rgbaColor);
+    view.background.setFillStyle(color, alpha);
+  }
+
+  /**
+   * 将RGBA字符串转换为Phaser颜色格式
+   * @param rgbaString RGBA字符串，如 "rgba(255, 0, 0, 0.5)"
+   * @returns 包含颜色数字值和透明度的对象
+   */
+  private parseRGBAColor(rgbaString: string): { color: number; alpha: number } {
+    try {
+      const colorObj = Phaser.Display.Color.RGBStringToColor(rgbaString);
+      return {
+        color: colorObj.color,
+        alpha: colorObj.alpha
+      };
+    } catch (error) {
+      // 如果解析失败，返回白色不透明作为后备
+      console.warn(`[SudokuBoard] 无法解析RGBA颜色: ${rgbaString}`, error);
+      return {
+        color: 0xffffff,
+        alpha: 1
+      };
+    }
+  }
+
+  private getBaseColorForCell(cell: CellData): string {
+    switch (cell.state) {
+      case CellState.PRESET:
+        return this.cellColorConfig.preset;
+      case CellState.CORRECT:
+        return this.cellColorConfig.correct;
+      case CellState.ERROR:
+        return this.cellColorConfig.error;
+      case CellState.EMPTY:
+      case CellState.SELECTED:
+      default:
+        return this.cellColorConfig.empty;
+    }
+  }
+
+  private updateCellNumber(row: number, col: number, animate: boolean = false): void {
+    const cell = this.gridData[row]?.[col];
+    const view = this.cells[row]?.[col];
+    if (!cell || !view) return;
+
+    if (cell.value < CELL_VALUE_MIN || cell.value > CELL_VALUE_MAX) {
+      if (view.numberSprite) {
+        view.numberSprite.destroy();
+        view.numberSprite = undefined;
+      }
+      return;
+    }
+
+    if (!view.numberSprite) {
+      const numberSprite = new NumberSprite(
+        this.scene,
+        this.metrics.cellSize.width / 2,
+        this.metrics.cellSize.height / 2,
+        {
+          number: cell.value,
+          initialState: this.resolveNumberState(cell),
+          interactive: false,
+          depth: this.config.depth + 5
+        }
+      );
+
+      view.container.add(numberSprite);
+      view.numberSprite = numberSprite;
+      numberSprite.setAlpha(animate ? 0 : 1);
+      this.fitNumberSpriteToCell(view);
+
+      if (animate) {
+        this.scene.tweens.add({
+          targets: numberSprite,
+          alpha: 1,
+          duration: 180,
+          ease: 'Sine.easeOut'
+        });
+      }
+    } else {
+      view.numberSprite.setPosition(
+        this.metrics.cellSize.width / 2,
+        this.metrics.cellSize.height / 2
+      );
+      view.numberSprite.setNumber(cell.value, false);
+      view.numberSprite.setNumberStateSimple(this.resolveNumberState(cell));
+      this.fitNumberSpriteToCell(view);
+
+      if (animate) {
+        view.numberSprite.setAlpha(0);
+        this.scene.tweens.add({
+          targets: view.numberSprite,
+          alpha: 1,
+          duration: 180,
+          ease: 'Sine.easeOut'
+        });
+      }
+    }
+  }
+
+  private resolveNumberState(cell: CellData): NumberState {
+    if (cell.isPreset) {
+      return NumberState.DEFAULT;
+    }
+    if (cell.state === CellState.EMPTY) {
+      return NumberState.DEFAULT;
+    }
+    return NUMBER_STATE_BY_CELL_STATE[cell.state] ?? NumberState.DEFAULT;
+  }
+
+  private fitNumberSpriteToCell(view: CellView, spriteOverride?: NumberSprite): void {
+    const sprite = spriteOverride ?? view.numberSprite;
+    if (!sprite) return;
+
+    const originalScaleX = sprite.scaleX || 1;
+    const originalScaleY = sprite.scaleY || 1;
+
+    sprite.setScale(1, 1);
+
+    const bounds = sprite.getBounds();
+    if (!bounds.width || !bounds.height) {
+      sprite.setScale(originalScaleX, originalScaleY);
+      return;
+    }
+
+    const targetWidth = this.metrics.cellSize.width * 0.85;
+    const targetHeight = this.metrics.cellSize.height * 0.85;
+    const scaleX = targetWidth / bounds.width;
+    const scaleY = targetHeight / bounds.height;
+    const scale = Math.min(scaleX, scaleY);
+
+    sprite.setScale(scale);
+  }
+
+  private redrawBoardBase(): void {
+    this.gridGraphics.clear();
+    
+    const stepX = this.metrics.cellSize.width + this.metrics.cellSpacing;
+    const stepY = this.metrics.cellSize.height + this.metrics.cellSpacing;
+
+    // 🔍 调试日志：输出所有lineStyles的值
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+
+    // 步骤1：先绘制普通网格线（细线）
+    for (let i = 1; i < this.metrics.gridSize; i++) {
+      // 只绘制非宫格边界的线
+      if (!(this.metrics.subGridSize > 1 && i % this.metrics.subGridSize === 0)) {
+        const lineStyle = this.metrics.lineStyles.normal;
+        
+        // 绘制垂直线
+        const x = i * stepX - this.metrics.cellSpacing / 2;
+        this.gridGraphics.lineStyle(lineStyle.width, lineStyle.color, lineStyle.alpha);
+        this.gridGraphics.beginPath();
+        this.gridGraphics.moveTo(x, 0);
+        this.gridGraphics.lineTo(x, this.metrics.totalSize.height);
+        this.gridGraphics.strokePath();
+        
+        // 绘制水平线
+        const y = i * stepY - this.metrics.cellSpacing / 2;
+        this.gridGraphics.beginPath();
+        this.gridGraphics.moveTo(0, y);
+        this.gridGraphics.lineTo(this.metrics.totalSize.width, y);
+        this.gridGraphics.strokePath();
+      }
+    }
+
+    // 步骤2：绘制3x3宫格边框（对于9x9棋盘）在外部绘制
+    if (this.metrics.subGridSize > 1) {
+      const groupStyle = this.metrics.lineStyles.group;
+      const borderWidth = groupStyle.width;
+      const subGridCellCount = this.metrics.subGridSize; // 3
+      const subGridWidth = subGridCellCount * stepX - this.metrics.cellSpacing;
+      const subGridHeight = subGridCellCount * stepY - this.metrics.cellSpacing;
+      
+      // 🔍 调试日志：宫格边框绘制前
+      
+      
+      
+      
+      
+      
+      
+      // 绘制9个3x3宫格的边框（在外部绘制，与外边框使用相同原理）
+      for (let row = 0; row < this.metrics.gridSize; row += subGridCellCount) {
+        for (let col = 0; col < this.metrics.gridSize; col += subGridCellCount) {
+          const x = col * stepX;
+          const y = row * stepY;
+          
+          // 🔍 调试日志：每个宫格绘制前验证lineStyle
+          
+          
+          this.gridGraphics.lineStyle(groupStyle.width, groupStyle.color, groupStyle.alpha);
+          // 在外部绘制：起始位置偏移-borderWidth/2，尺寸增加borderWidth
+          this.gridGraphics.strokeRect(
+            x - borderWidth / 2,
+            y - borderWidth / 2,
+            subGridWidth + borderWidth,
+            subGridHeight + borderWidth
+          );
+        }
+      }
+      
+    }
+
+    // 步骤3：在外部绘制完整边框矩形（避免角落断点）
+    const borderStyle = this.metrics.lineStyles.border;
+    const borderWidth = borderStyle.width;
+
+    // 🔍 调试日志：外边框绘制前
+    
+    
+    
+    
+
+    // 绘制完整的外部边框矩形
+    this.gridGraphics.lineStyle(borderStyle.width, borderStyle.color, borderStyle.alpha);
+    this.gridGraphics.strokeRect(
+      -borderWidth / 2,                    // x: 在网格左侧
+      -borderWidth / 2,                    // y: 在网格上方
+      this.metrics.totalSize.width + borderWidth,   // width: 完整宽度
+      this.metrics.totalSize.height + borderWidth   // height: 完整高度
+    );
+    
+    
+  }
+
+  private updateCellLayout(animate: boolean): void {
+    for (let row = 0; row < this.cells.length; row++) {
+      for (let col = 0; col < this.cells[row].length; col++) {
+        const view = this.cells[row][col];
+        const position = this.calculateCellTopLeft(row, col);
+
+        if (animate) {
+          this.scene.tweens.add({
+            targets: view.container,
+            x: position.x,
+            y: position.y,
+            duration: 200,
+            ease: 'Sine.easeOut'
+          });
+        } else {
+          view.container.setPosition(position.x, position.y);
+        }
+
+        view.background.setSize(this.metrics.cellSize.width, this.metrics.cellSize.height);
+        view.highlight.setSize(this.metrics.cellSize.width, this.metrics.cellSize.height);
+
+        this.configureCellInteraction(view.container, row, col);
+        this.updateCellNumber(row, col);
+      }
+    }
+  }
+
+  private calculateCellTopLeft(row: number, col: number): { x: number; y: number } {
+    const result = {
+      x: col * (this.metrics.cellSize.width + this.metrics.cellSpacing),
+      y: row * (this.metrics.cellSize.height + this.metrics.cellSpacing)
+    };
+    
+    return result;
+  }
+
+  private emitEvent(eventType: string, data?: any): void {
+    const callbacks = this.eventListeners.get(eventType);
+    if (!callbacks || callbacks.length === 0) {
+      return;
+    }
+
+    callbacks.forEach(callback =>
+      callback({
+        type: eventType,
+        data,
+        source: this
+      } as BoardEvent)
+    );
+  }
+}
+
